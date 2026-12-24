@@ -47,3 +47,7 @@ Tested with a simulated microphone and voice on Linux. It has not yet been tried
 ## Tests
 
 `node --test test/core.test.mjs test/relay.test.mjs`
+
+## License
+
+[MIT](LICENSE)
