@@ -1,1 +1,49 @@
 # claude-talk
+
+Type `/talk` in a Claude Code chat to call it. Press Join call, speak, and Claude answers out loud. What you say goes into that same chat, so Claude has everything already in it, the folder it is working in, and its usual tools. Say "bye" to hang up. Work you asked for carries on in the chat.
+
+## Install
+
+In a terminal:
+
+```bash
+claude plugin marketplace add aneeshk35/claude-talk
+```
+
+```bash
+claude plugin install talk@claude-talk
+```
+
+Then start a new chat and type `/talk`.
+
+![The call window: before joining, listening, working, answering, settings, and after hanging up](docs/preview.png)
+
+## Using it
+
+- `/talk` starts a call. `/talk stop` ends it from the chat.
+- Claude opens by saying where the chat left off. That is one short request to the model each time you type `/talk`.
+- Talk over Claude to cut it off. "Mm-hm" and "yeah" don't interrupt it.
+- "Hold on" makes it wait; say "go on" or just start talking to carry on. "Stop" cancels what it is doing, including a command that is running.
+- Code and lists stay on screen in the chat and are not read out.
+- When Claude needs your approval for something, it says so, and you approve it in the chat.
+- Voice, speed, and how long a pause counts as finished are under "Voice and settings". Choose "Wait until I press Send now" there to send each turn yourself.
+
+## What it needs
+
+- Chrome or Edge for hands-free calls. Elsewhere you may need to press once per turn, or type.
+- On your own computer: Node, Bun or Python 3, to run a small local relay (127.0.0.1 only).
+- In a cloud chat: the Claude artifacts connection. The first call makes one private page in your account, "Talk to this chat", and later calls reuse it.
+
+## What it stores
+
+No audio and no separate transcript. The call is ordinary messages in your chat. In a cloud chat the words pass through the private page's database and are deleted when the call ends. If the chat dies mid-call, the page deletes them within a few minutes, or the next `/talk` does.
+
+Chrome sends microphone audio to Google to turn it into text. Voices marked "online" send Claude's spoken replies to the browser maker; the default is a voice on your own computer when there is one.
+
+## Status
+
+Tested with a simulated microphone and voice on Linux. It has not yet been tried with a real microphone, or on a Mac or Windows computer.
+
+## Tests
+
+`node --test test/core.test.mjs test/relay.test.mjs`

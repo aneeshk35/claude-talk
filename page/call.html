@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en" data-page-version="1">
+<head>
+<meta charset="utf-8">
+<title>Talk to this chat</title>
+<meta name="claude:search" content="A phone-call screen for a Claude Code chat. Press Join call, speak, and Claude answers out loud while it works in the chat. Saying bye hangs up. A dark plum screen with five large voice bars, live captions, and mute and hang up buttons. Also known as talk, voice call, call Claude.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;--bg:#2b1230;--deep:#1d0b21;--ink:#ffeee6;--soft:#d9b9c4;--voice:#ffb08f;--end:#d3222f;--line:#5a3160}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 ui-rounded,"SF Pro Rounded","Segoe UI Variable","Segoe UI",system-ui,sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+[hidden]{display:none!important}
+header{display:flex;justify-content:space-between;gap:12px;padding:16px 20px 0;color:var(--soft);font-size:15px}
+#clock{font-variant-numeric:tabular-nums}
+main{display:grid;grid-template-rows:minmax(0,40%) auto minmax(5em,1fr);overflow-y:auto;padding:0 20px;text-align:center;width:100%;max-width:640px;margin:auto;height:100%}
+#bars{display:flex;gap:clamp(8px,3vw,16px);align-items:center;justify-content:center;height:100%}
+#bars i{width:clamp(18px,7vw,34px);height:22%;border-radius:99px;background:var(--voice);transition:height .12s ease-out,background .3s}
+body[data-s=asking] #bars i{background:var(--ink)}
+body[data-s=thinking] #bars i{animation:wave 1.2s ease-in-out infinite;background:var(--soft)}
+body[data-s=thinking] #bars i:nth-child(2){animation-delay:.12s}body[data-s=thinking] #bars i:nth-child(3){animation-delay:.24s}
+body[data-s=thinking] #bars i:nth-child(4){animation-delay:.36s}body[data-s=thinking] #bars i:nth-child(5){animation-delay:.48s}
+body[data-s=muted] #bars i,body[data-s=off] #bars i,body[data-s=broken] #bars i{background:var(--line)}
+@keyframes wave{0%,100%{height:16%}40%{height:44%}}
+h1{font-size:clamp(28px,8vw,38px);line-height:1.1;margin:0 0 4px;font-weight:650;text-wrap:balance}
+#hint{margin:0;color:var(--soft);min-height:1.5em}
+#captions{overflow-y:auto;margin-top:16px;text-align:left;display:flex;flex-direction:column;gap:10px;padding-bottom:12px}
+#captions p{margin:0;overflow-wrap:anywhere}
+#captions p:first-child{margin-top:auto}
+#captions .you{color:var(--soft)}
+#captions .live{opacity:.75}
+#captions b{font-weight:600;margin-right:6px}
+footer{background:var(--deep);padding:16px 20px calc(16px + env(safe-area-inset-bottom,0px))}
+.row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;max-width:600px;margin:auto}
+button,select,input{font:inherit;color:inherit}
+button{min-height:52px;padding:0 clamp(12px,5vw,28px);white-space:nowrap;border:0;border-radius:99px;background:var(--line);cursor:pointer;font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#join{background:var(--voice);color:#2b1230;font-size:19px;min-height:60px;padding:0 36px}
+#hang{background:var(--end);color:#fff}
+#mute[aria-pressed=true]{background:var(--ink);color:var(--deep)}
+details{max-width:600px;margin:8px auto 0}
+summary{cursor:pointer;color:var(--soft);min-height:32px;text-align:center;list-style:none;text-decoration:underline;text-underline-offset:3px}
+summary::-webkit-details-marker{display:none}
+#status:focus{outline:none}
+.set{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 14px;align-items:center;padding-top:8px;max-height:max(120px,calc(100dvh - 24rem));overflow:auto}
+select,#typed{width:100%;min-height:44px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:0 12px}
+#typeform{display:flex;gap:8px;max-width:600px;margin:14px auto 0}
+#typeform button{min-height:44px}
+#typed::placeholder{color:var(--soft);opacity:1}
+.note{grid-column:1/-1;margin:0;font-size:14px;color:var(--soft)}
+@media(prefers-reduced-motion:reduce){#bars i{animation:none!important;transition:none}}
+@media(max-height:36em){main{grid-template-rows:minmax(0,72px) auto minmax(5em,1fr)}h1{font-size:26px}#captions{margin-top:8px}footer{padding-top:10px;padding-bottom:10px}button{min-height:44px}body:has(details[open]) #bars,body:has(#typeform:not([hidden])) #bars{display:none}body:has(details[open]) main,body:has(#typeform:not([hidden])) main{grid-template-rows:auto minmax(5em,1fr);padding-top:8px}}
+@media(max-height:26em){body{display:block;overflow:auto}main{height:auto;display:block}#bars{height:56px}#captions{max-height:12em}}
+</style>
+</head>
+<body data-s="off">
+<header><span id="where">Your Claude chat</span><span id="clock" aria-label="Call length"></span></header>
+<main>
+  <div id="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+  <div><h1 id="status" role="status" tabindex="-1">Ready when you are</h1><p id="hint">Say “bye” any time to hang up.</p></div>
+  <div id="captions" role="log" tabindex="0" aria-label="Captions"></div>
+</main>
+<footer>
+  <div class="row" id="before"><button id="join">Join call</button></div>
+  <div class="row" id="during" hidden>
+    <button id="mute" aria-pressed="false">Mute</button>
+    <button id="send" hidden>Send now</button>
+    <button id="typing" aria-expanded="false" aria-controls="typeform">Type</button>
+    <button id="hang">Hang up</button>
+  </div>
+    <form id="typeform" hidden><input id="typed" placeholder="Type instead of talking" autocomplete="off" aria-label="Type instead of talking"><button>Send</button></form>
+  <details id="more"><summary>Voice and settings</summary>
+    <div class="set">
+      <label for="voice">Voice</label><select id="voice"></select>
+      <label for="rate">Speed</label><select id="rate"><option value="0.9">Slower</option><option value="1">Normal</option><option value="1.15">Faster</option><option value="1.35">Fastest</option></select>
+      <label for="patience">When I pause</label><select id="patience"><option value="0.7">Answer quickly</option><option value="1">Give me a moment</option><option value="1.8">Wait longer</option><option value="0">Wait until I press Send now</option></select>
+      <p class="note" id="privacy"></p>
+    </div>
+  </details>
+</footer>
+<script>
+/* CORE: pure functions, tested by test/core.test.mjs */
+const Core = (() => {
+  const norm = s => s.toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim()
+  const words = s => norm(s).split(' ').filter(Boolean)
+  // Languages written without spaces still have words: count about two characters each.
+  const NOSPACE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/gu
+  const size = s => words(s).length + Math.floor((s.match(NOSPACE) || []).length / 2)
+  const any = (...a) => '(?:' + a.join('|') + ')'
+  const WHEN = "(?:later|soon|tomorrow|tonight|around|then|next time|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)"
+  const FILL = any('um', 'uh', 'hmm+', 'hm', 'oh', 'ah', 'ok', 'okay', 'alright', 'alrighty', 'all right', 'yeah', 'yep', 'yes', 'no', 'nope', 'nah', 'hey', 'so', 'well', 'and', 'right', 'sure', 'sorry', 'actually', 'claude')
+  // Things people say around a goodbye that ask for nothing.
+  const POLITE = any(FILL, 'cool', 'great', 'perfect', 'awesome', 'nice', 'dude', 'man', 'love it', 'great work', 'good job', 'cheers', 'appreciate it', 'got it', 'sounds good',
+    "(?:thanks|thank you)(?: so much| very much| a lot| a bunch| again| man| dude)?(?: for (?:(?:all )?(?:your|the) (?:help|time)|everything|helping(?: me)?|that|this|now))?",
+    "that(?:'s| is| was) (?:good|great|perfect|fine|helpful)", 'that helps', 'nothing else', "(?:you've been|you were) (?:great|awesome|a (?:big |great |huge )?help|so helpful|very helpful)",
+    "(?:hope you )?have a (?:good|great|nice|lovely) (?:one|day|night|evening|weekend)", 'take care',
+    "(?:i think |i guess )?(?:that's|that'll be|that is) (?:all|it|everything)(?: i need| i needed)?(?: for (?:now|today))?", "(?:i'm|we're) (?:done|good|all set)", 'for now', 'for today', 'then', 'now',
+    "(?:i |i've |i'm )?(?:gotta|got to|have to|need to|should|going to|gonna) (?:go|run|head out)(?: now| to \\w+| eat(?: \\w+)?)?", "i(?:'m| am) (?:off|heading out)", "(?:i think )?we're done here", "you're the best", 'everyone', 'everybody', 'my friend', 'buddy', 'friend', 'stop', 'never mind', 'that works')
+  const END = "(?:please |can you |could you |you can |let's |just |go ahead and )*(?:hang up|(?:end|hang up) (?:the |this )?call)(?: here| now| please)*"
+  const BYE = any('bye bye', 'bye now', 'bye', 'good ?bye', 'ciao', `(?:i'll |we'll )?see (?:you|ya)(?: ${WHEN})?`, `(?:i'll |we'll )?(?:talk|speak|chat) to you ${WHEN}`, `(?:i'll |we'll )?talk ${WHEN}`, 'catch you later', 'good ?night', END)
+  const PURE = new RegExp(`^(?:${POLITE} )*${BYE}(?: (?:${POLITE}|${BYE}))*$`)
+  const DONE = new RegExp(`^(?:${POLITE} )*(?:(?:i think )?that's (?:all|it|everything) for (?:now|today)|that's (?:all|it|everything) (?:thanks|thank you)|(?:i )?gotta (?:go|run)|(?:hope you )?have a (?:good|great|nice|lovely) (?:one|day|night|evening|weekend)|later|peace out|take care)(?: (?:${POLITE}))*$`)
+  // The part of those that closes a request. "Nice" or "stop" may belong to the request itself.
+  const CLOSE = any('um', 'uh', 'oh', 'ok', 'okay', 'alright', 'all right', 'and', 'then', 'anyway', 'claude', 'cheers', 'appreciate it', 'take care', 'great work', 'good job',
+    "(?:thanks|thank you)(?: so much| very much| a lot| again)?(?: for (?:(?:all )?(?:your|the) (?:help|time)|everything))?", "have a (?:good|great|nice|lovely) (?:one|day|night|evening|weekend)",
+    "(?:i think |i guess )?(?:that's|that'll be|that is) (?:all|it|everything)(?: i need| i needed)?(?: for (?:now|today))?", "(?:i'm|we're) (?:done|all set)",
+    "(?:i |i've |i'm )?(?:gotta|got to|have to|going to|gonna) (?:go|run|head out)(?: now)?")
+  // A goodbye closing a longer sentence: what comes before it, the closing words, the goodbye.
+  const TAIL = new RegExp(`^(.*?\\S)((?: ${CLOSE})*) (${BYE})((?: (?:${POLITE}|${BYE}))*)$`)
+  const isEnd = new RegExp(`^${END}$`), isWhen = /^(?:i'll |we'll )?(?:see|talk|speak|chat)\b/
+  // Words just before "bye" that mean it is being talked about, not said.
+  const QUOTING = /(?:^|\s)(?:say|says|said|saying|to|the|a|an|my|your|his|her|their|our|word|words|called|named|labell?ed|with|not|don't|never|wave|waved|waves|waving|or|and|is|was|be|are|like|prints?|printed|returns?|shows?|show them|displays?|expects?|outputs?|reads?|clicks?|press|enter|type|types|typed|type in|reply|replies|respond|responds|answer|answers|write|writes|hear|hears|means?|text|message|for|in|hello|hi|plus|go|goes|song|string|label|button|title|data|until|when|if|users?|people|callers?|they|he|she|we|you|i|that|translate|log|logs|echo|echoes|match|matches|handle|handles|recogni[sz]e|recogni[sz]es|spell|spells|detects?|catch|catches|ignores?|parses?|hides?|renders?|includes?|contains?|removes?|deletes?|adds?|uses?|pronounce|transcribes?|plays?|sends?|whispers?|shouts?|triggers?|speaks?|sings?|mentions?|chooses?|without|after|before|than|of|another|every|each|this|only|just|yells?|yelling|miss|misses|understands?|heard?)$/
+  const DESCRIBED = /(?:^|\s)(?:a|an|the|my|his|her|their|our|one) (?:friendly|short|warm|final|last|quick|nice|long|polite|proper|simple|big|little|sad|cheerful|formal|casual|first|second|round|first round|animated|custom|new|different)$/
+  const TALKED = /(?:^|\s)(?:call|name|label|title|make|have) (?:it|them|him|her)$|(?:^|\s)(?:page title|title|song|message|text|closing|greeting|heading|label|button|file) (?:is|should be|says|reads)(?:\s|$)/
+  const QUESTION = /^(?:how|what|why|when|where|who|does|should|can we|could we|will|did|is|are)\b/
+  const WRITING = /^(?:(?:can|could|would) you |please |also |just |okay |ok |and |then )*(?:text|tell|email|write|send|reply|message|let|ask|draft|remind)\b/
+  const MOST = 14, brief = (re, s) => { const t = norm(s); return t.split(' ').length <= MOST && re.test(t) }
+  function farewell(s) {
+    const t = norm(s)
+    // Only the end of a long sentence is searched, which also keeps these patterns quick.
+    const all = t.split(' '), isLong = all.length > MOST
+    if (!isLong && (PURE.test(t) || DONE.test(t))) return { bye: true, rest: '' }
+    const stay = { bye: false, rest: s }, m = TAIL.exec(all.slice(-MOST).join(' '))
+    if (m && isLong) m[1] = all.slice(0, -MOST).join(' ') + ' ' + m[1]
+    if (!m || /\b(?:don't|do not|should i|before you|let (?:the|a|them|him|her)|not) [^.]*$/.test(m[1] + ' ' + m[3]) && !/[.!?;]/.test(s.trim().slice(0, -1))) return stay
+    // "Make sure they're good, bye" is not "goodbye".
+    if (m[3] === 'good bye') m[1] += ' good'
+    // Find the same split in the words as they were heard, so punctuation can be read.
+    const raw = s.trim().split(/\s+/); let keep = raw.length, need = words(m[1]).length
+    for (let i = 0, n = 0; i < raw.length; i++) { n += words(raw[i]).length; if (n >= need) { keep = i + 1; break } }
+    const lead = raw.slice(0, keep).join(' '), stopped = /[.!?;]["')]*$/.test(lead), closed = m[2].trim() !== '', paused = /[,:–—-]$/.test(lead)
+    // When it isn't clear, stay: saying bye twice costs less than being hung up on.
+    if (!stopped) {
+      if (QUOTING.test(m[1]) || TALKED.test(m[1]) || DESCRIBED.test(m[1]) || (m[3] === 'goodbye' && /(?:^|\s)(?:a|an) \S+$/.test(m[1]))) return stay
+      if (isEnd.test(m[3]) && /\b(?:if|when|whenever|after|where|whether|unless|until|once|says?|so)\b/.test(m[1])) return stay
+      if (!closed && !paused) {
+        if (QUESTION.test(t) || /\b(?:goodbye|hello|bye|farewell|greeting)\b/.test(m[1])) return stay
+        if (isEnd.test(m[3]) && !/\b(?:please|you can|can you|let's)\b/.test(m[3])) return stay
+        if (isWhen.test(m[3]) && (!/later$/.test(m[3]) || WRITING.test(t) || /(?:can|can't|could|couldn't|should|would|will|won't|ted|conference|lightning|keynote|quick)$/.test(m[1]))) return stay
+      }
+    }
+    const rest = lead.replace(/(?:(?:^|[\s,.]+)(?:and|so|then|i['’]ll|i will|we['’]ll|i['’]m gonna|i['’]m going to|ok|okay|alright|thanks|thank you))+[\s,.]*$/i, '').replace(/[\s,.;:–—-]+$/, '')
+    return rest ? { bye: true, rest } : { bye: true, rest: '' }
+  }
+  // "Thanks" after a goodbye is part of it, not a reason to stay.
+  const partRe = new RegExp(`^(?:(?:${BYE}|claude|ok|okay|you too|cheers|take care|(?:thanks|thank you)(?: so much| very much| a lot| again)?(?: for (?:your|the|all your) (?:help|time))?|have a (?:good|great|nice|lovely) (?:one|day|night|evening|weekend))(?: |$))+$`)
+  const isParting = s => brief(partRe, s)
+  const ASK = any(FILL, 'wait', 'just', 'please', 'can you', 'could you', 'you can', "let's")
+  const BIT = "(?:just )?(?:like )?(?:a|an|one|two|three|five|ten|a few|a couple)(?: more)? (?:secs?|seconds?|minutes?|mins?|moments?|bit)"
+  const HOLD = any('hold on', 'hold that thought', '(?:pause|stop|wait) for (?:me|' + BIT + ')', 'pause', 'hush', 'not yet', 'hang on', 'hold up', 'hang tight', 'hold', 'wait(?: up)?', BIT, `(?:give me|gimme) ${BIT}`, 'bear with me',
+    "let me (?:think|see|check)(?: about (?:it|that|this)| something)?", "i(?:'m| am) (?:still )?thinking", 'i need to think', "(?:i'll )?be right back", 'brb', 'be quiet', 'quiet', 'shut up', 'shush', 'shh+', "don't talk")
+  const holdRe = new RegExp(`^(?:${ASK} )*${HOLD}(?: (?:${HOLD}|for|please|claude|to think|there|now|real quick))*$`)
+  const isHold = s => { const t = norm(s); return brief(holdRe, s) && !/^(?:claude|hold|two seconds later)$/.test(t.replace(/^please hold$/, 'x')) }
+  const STOP = any("stop(?: (?:it|that|this|there|right there|everything|talking|working(?: on (?:that|it|this))?|what you(?:'re| are) doing|doing (?:that|it|this)|generating|right now|the task))?", 'cancel(?: (?:it|that|this|everything|the task))?', 'abort(?: (?:it|that|this))?', 'never ?mind(?: (?:it|that|this))?',
+    'forget(?: about)? (?:it|that|this)', "that's enough", 'enough', "don't do (?:it|that|this)", 'quit it')
+  const stopRe = new RegExp(`^(?:(?:${ASK}|hold on|i said|oh my god) )*${STOP}(?: (?:${STOP}|${ASK}|then|for now|now|thanks|thank you))*$`)
+  const isStop = s => brief(stopRe, s)
+  // Said while waiting, these mean "I'm back", not a new request.
+  const resumeRe = new RegExp(`^(?:${HOLD} )*(?:(?:ok|okay|alright|sorry|yeah|yes|hey|claude|thanks|thank you|so|please|and|now) )*(?:go on|go ahead|continue|carry on|keep going|keep talking|i'm (?:back|here|ready|listening)|ready|resume|you can (?:continue|go on|keep going|carry on|go ahead|talk(?: now)?)|(?:what were you|you were) saying|where were we)(?: (?:claude|now|please))*$`)
+  const isResume = s => brief(resumeRe, s)
+  // The noises of someone listening. They ask for nothing.
+  const backRe = /^(?:(?:uh|huh|mm+|mhm|hmm+|hm|yeah|yep|yes|ok|okay|right|alright|sure|cool|nice|wow|oh|ah|i|i see|got|got it|see|it|great|good|perfect|awesome|exactly|totally|true|gotcha|interesting|thanks|that makes|makes|makes sense|that makes sense|sense|fair|fair enough|for sure)(?: |$))+$/
+  const isBackchannel = s => brief(backRe, s)
+  // One word is usually a cough or a misheard scrap. These are not.
+  const isSharp = s => /^(?:no|nope|nah|don't|wrong|what|why|skip|next|pardon|again|repeat|louder|slower|enough)(?: (?:no|what))*$/.test(norm(s)) || isStop(s) || isHold(s) || farewell(s).bye
+  const UNFINISHED = /(?:^| )(?:and|but|so|because|cause|or|um|uh|er|like|the|a|an|to|of|with|for|that|if|when|which|where|who|then|also|is|are|was|were|my|your|our|their|its|it's|i|i'm|we|we're|you|in|on|at|from|by|about|maybe|basically|actually|plus|than|as|into|can|could|should|would|will|want|need|wanna|gonna|let's|well|hmm)$/
+  // These end in a word from that list and are finished all the same: "turn it on", "when you can".
+  const WHOLE = /(?:^| )(?:(?:it|that|this|them|log|sign|check|move|carry|turn|switch) (?:in|on)|(?:one|ones|when|if|as|what|where|how|whatever|all|everything|anything) (?:i|you|we|they) (?:can|could|want|need|would|will|should|are|were))$/
+  function waitMs(s, patience = 1) {
+    const t = norm(s)
+    if (!t) return Infinity
+    if (isHold(s) || isStop(s) || isResume(s)) return patience ? 750 * patience : Infinity
+    let ms = 1400
+    if (UNFINISHED.test(t) && !WHOLE.test(t) || /(?:,|\.\.\.|…|-)\s*$/.test(s)) ms = 3200
+    else if (/^(?:yes|yeah|yep|no|nope|sure|ok|okay|go ahead|do it|yes please|no thanks|stop|cancel)$/.test(t) || farewell(s).bye) ms = 750
+    else if (/^(?:what|how|why|when|where|who|which|can you|could you|do you|did you|is|are)\b/.test(t) && t.split(' ').length > 3) ms = 1150
+    return patience ? ms * patience : Infinity
+  }
+  // Does what the mic heard come from our own speaker? Compares words, not sound.
+  function isEcho(heard, spoken) {
+    const h = words(heard), s = words(spoken)
+    if (!h.length || !s.length) return false
+    let at = 0, hit = 0
+    for (const w of h) { const i = s.indexOf(w, at); if (i >= 0 && i - at < 6 + (hit ? 0 : s.length)) { hit++; at = i + 1 } else if (s.includes(w)) hit += .5 }
+    return hit / h.length >= .7
+  }
+  // What is left of the heard words once an echo of our own voice at their start is taken off.
+  // Given a list of sentences, the echo has to begin where one of them does. A caller who
+  // borrows our words ("run the tests but...") nearly always starts somewhere else.
+  function afterEcho(heard, spoken) {
+    const raw = heard.split(' ').filter(Boolean), h = raw.map(norm), isList = Array.isArray(spoken)
+    const s = isList ? spoken.flatMap(words) : words(spoken), starts = new Set()
+    if (isList) { let n = 0; for (const x of spoken) { starts.add(n); n += words(x).length } }
+    const isOwn = /^(?:no|nope|nah|yes|yeah|yep|don't|okay|ok|sure|please|wait|actually|but)$/.test(h[0])
+    let best = 0
+    for (let from = 0; from < s.length; from++) {
+      const isFirst = starts.has(from) && s[from] === h[0]
+      const isLate = isList && !isFirst && !isOwn && starts.has(from - 1) && (s[from] === h[0] || s[from] === h[1])
+      if (isList ? !isFirst && !isLate : s[from] !== h[0] && s[from] !== h[1]) continue
+      let at = from, hits = 0, end = 0, miss = 0, run = 2
+      for (let i = 0; i < h.length && miss < 3; i++) {
+        let j = -1
+        for (let k = 0; k < 3 && j < 0; k++) if (h[i] && s[at + k] === h[i]) j = k
+        if (j >= 0) { at += j + 1; hits++; miss = 0; if (++run > 1 || i === h.length - 1) end = i + 1 } else { miss++; run = 0 }
+      }
+      if (hits >= Math.min(3, h.length) && hits / end >= .6 && (!isLate || end === h.length)) best = Math.max(best, end)
+    }
+    return raw.slice(best).join(' ')
+  }
+  // Do these few words open a sentence of ours? An echo starts where we started; an answer rarely does.
+  const opens = (heard, spoken) => { const h = words(heard), s = words(spoken); return h.length > 0 && h.filter((w, i) => s[i] === w || s[i + 1] === w).length / h.length >= .5 && (h[0] === s[0] || h[1] === s[1]) }
+  // Pieces short enough for a voice to finish: browsers drop the end of very long ones.
+  function pieces(text, max) {
+    const out = []
+    while (text.length > max) {
+      const cut = Math.max(text.lastIndexOf(', ', max), text.lastIndexOf('; ', max)), at = cut > max / 2 ? cut + 1 : text.lastIndexOf(' ', max) > 0 ? text.lastIndexOf(' ', max) : max
+      out.push(text.slice(0, at).trim()); text = text.slice(at).trim()
+    }
+    return text ? [...out, text] : out
+  }
+  // Some phones repeat everything so far in each result, so a piece that begins with the last one replaces it.
+  function joined(parts) {
+    const out = []
+    for (const p of parts.map(p => p.trim()).filter(Boolean)) {
+      const last = out[out.length - 1]
+      if (last && size(last) > 0 && (norm(p) + ' ').startsWith(norm(last) + ' ') && norm(p) !== norm(last)) out.pop()
+      out.push(p)
+    }
+    return out.join(' ')
+  }
+  const ABBR = /(?:\b(?:e\.g|i\.e|vs|etc|dr|mr|mrs|ms|st|no|approx)|\b[A-Z])\.$/i
+  // Whole reply so far -> sentences safe to say. Only ever grows at the end.
+  function sentences(full, done) {
+    let t = full.replace(/\r/g, '')
+    const cut = t.search(/^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*\n/m), end = /\n[ \t]*-{3,}[ \t]*$/.exec(t)
+    if (cut >= 0) t = t.slice(0, cut); else if (end) t = t.slice(0, end.index + 1)
+    t = t.replace(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm, '\n')
+    const open = t.search(/^[ \t]*(?:```|~~~)/m)
+    if (open >= 0) t = t.slice(0, open)
+    const lines = t.split('\n'), out = []
+    lines.forEach((raw, i) => {
+      const last = i === lines.length - 1 && !done && open < 0 && cut < 0
+      if (/^\s*\|/.test(raw) || /^\s*[-:| ]+$/.test(raw)) return
+      const line = raw.replace(/^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ x]\]\s+)?|\d+[.)]\s+)/, '')
+      const parts = []
+      for (const p of line.split(/(?<=[.!?]["')\]*_]*)\s+/)) {
+        if (parts.length && ABBR.test(parts.at(-1))) parts[parts.length - 1] += ' ' + p; else parts.push(p)
+      }
+      if (last && !(/[.!?]["')\]*_]*\s+$/.test(line) && !ABBR.test(line.trim()))) parts.pop()
+      for (const p of parts) { const c = plain(p); if (/[\p{L}\p{N}]/u.test(c)) out.push(c) }
+    })
+    return out
+  }
+  const plain = s => s
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, 'a link')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/(?:[\w.@~-]*\/)+([\w.-]+\.\w{1,5})(?::\d+)?/g, '$1')
+    .replace(/\*\*|__|~~/g, '').replace(/(^|\W)[*_](\S[^*_]*)[*_](?=\W|$)/g, '$1$2').replace(/<\/?[a-z][^>]*>/gi, '')
+    .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').replace(/\s*(?:→|->|=>)\s*/g, ' to ').replace(/\s+/g, ' ').trim()
+  return { norm, words, isParting, size, isSharp, isResume, farewell, isHold, isStop, isBackchannel, waitMs, isEcho, afterEcho, joined, opens, pieces, sentences, plain }
+})()
+/* END CORE */
+{
+const $ = id => document.getElementById(id), body = document.body, bars = [...$('bars').children]
+const local = /^(127\.0\.0\.1|localhost)$/.test(location.hostname)
+const keep = { get: (k, d) => { try { return localStorage.getItem('talk.' + k) ?? d } catch { return d } }, set: (k, v) => { try { localStorage.setItem('talk.' + k, v) } catch {} } }
+let live = false, muted = false, holding = false, closing = null, startedAt = 0, link = null
+let isFresh = false, isDue = false /* a request whose turn hasn't begun */, isDone = false /* this turn has ended */, isIn = false, asking = false, offline = false, stoppedAt = -1e9
+let turn = '', turnText = '', said = 0, run = 0, skipped = false, dead = '', working = false, spokeThisTurn = true, askedAt = 0, nudges = 0
+
+/* ---------- what is on screen ---------- */
+let shown = ''
+function draw() {
+  const s = !live ? 'off' : ears.broken ? 'broken' : muted ? 'muted' : voice.busy ? 'speaking' : ears.text ? 'hearing' : asking ? 'asking' : holding ? 'listening' : working ? 'thinking' : 'listening'
+  body.dataset.s = s
+  const title = { off: 'Ready when you are', broken: ears.broken?.title, asking: 'Needs your okay', muted: 'You’re muted', speaking: 'Claude is talking', hearing: 'Listening', thinking: 'Working on it', listening: holding ? 'Take your time' : ears.tap && !ears.on ? 'Tap to talk' : 'Go ahead' }[s]
+  if (live && title !== shown) $('status').textContent = shown = title
+  $('mute').textContent = ears.broken ? 'Try again' : ears.tap ? (ears.on ? 'Stop' : 'Tap to talk') : muted ? 'Unmute' : 'Mute'
+  $('mute').setAttribute('aria-pressed', String(muted && !ears.tap && !ears.broken))
+  $('send').hidden = $('patience').value !== '0' || ears.tap
+  if (s !== 'thinking') bars.forEach((b, i) => { const k = [.55, .85, 1, .8, .5][i], v = s === 'speaking' ? .35 + .5 * Math.abs(Math.sin(performance.now() / 170 + i * 1.7)) : s === 'off' || s === 'muted' || s === 'broken' || s === 'asking' ? .12 : Math.min(1, ears.level * 1.4); b.style.height = 14 + 78 * k * v + '%' })
+  else bars.forEach(b => b.style.height = '')
+}
+const hint = t => { $('hint').textContent = t }
+function fail(title, why) { shown = title; $('status').textContent = title; hint(why) }
+let liveLine = null
+function caption(who, text, isLive) {
+  const box = $('captions'), isAtEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40
+  if (isLive && !text) { liveLine?.remove(); liveLine = null; return }
+  const last = box.lastChild
+  if (who === 'Claude' && last?.dataset.who === who) last.append(' ' + text)
+  else {
+    const p = isLive && liveLine || document.createElement('p'), b = document.createElement('b')
+    p.className = (who === 'You' ? 'you' : '') + (isLive ? ' live' : ''); b.textContent = p.dataset.who = who
+    p.replaceChildren(b, text)
+    if (!p.isConnected) box.append(p)
+    if (isLive) liveLine = p
+    while (box.children.length > 60) box.firstChild.remove()
+  }
+  // Someone reading back is left where they are.
+  if (isAtEnd) box.scrollTop = 1e9
+}
+
+/* ---------- speaking ---------- */
+const voice = {
+  busy: false, queue: [], spoken: [], until: 0, claude: null, gen: 0, now: '', last: '', some: [], beganAt: 0,
+  say(text) { isFresh = false; this.queue.push(...Core.pieces(text, this.claude ? 1500 : 260)); this.pump() },
+  // Never start a sentence over someone who is speaking, or who asked for a moment.
+  mustWait() { return holding || committing || !!ears.text || (ears.tap && (ears.isOpening || (ears.on && !ears.isAuto))) },
+  async pump() {
+    if (this.busy || !this.queue.length || this.mustWait()) return
+    this.busy = true; const gen = this.gen
+    if (ears.tap && ears.on) await ears.tapStop() // it opened by itself and nobody spoke
+    if (gen !== this.gen) return
+    if (this.mustWait()) { this.busy = false; return }
+    while (gen === this.gen && this.queue.length && !this.mustWait()) {
+      // The hosted voice sounds better with a few sentences at once; the local one is safest one at a time.
+      const some = [this.queue.shift()]
+      while (this.claude && this.queue.length && some.join(' ').length + this.queue[0].length < 300) some.push(this.queue.shift())
+      const text = some.join(' '); this.some = some; this.beganAt = performance.now()
+      this.last = this.now; this.now = text; this.spoken = [...this.spoken, ...Core.sentences(text, true)].slice(-60)
+      caption('Claude', text); draw()
+      try { await (this.claude ? this.hosted(text) : this.system(text)) } catch (e) { if (gen === this.gen && e?.code && e.code !== 'stopped') { if (e.code === 'not_granted') { hint('Speaking is turned off for this page. Replies are in the captions.') } else await this.system(text) } }
+    }
+    if (gen !== this.gen) return
+    this.busy = false; this.last = this.now; this.now = ''; this.until = performance.now(); draw(); ears.afterSpeech()
+  },
+  // What the mic could be hearing right now: this sentence and the couple before it.
+  near() { return this.spoken.slice(-3) },
+  asked() { return /\?\W*$/.test(this.now || this.last) },
+  hosted(text) { const o = { rate: +$('rate').value }; if ($('voice').value) o.voice = $('voice').value; return this.claude.speak(text, o) },
+  system(text) {
+    if (!('speechSynthesis' in window)) return Promise.resolve()
+    return new Promise(done => {
+      const u = new SpeechSynthesisUtterance(text), v = speechSynthesis.getVoices().find(x => x.voiceURI === $('voice').value)
+      if (v) { u.voice = v; u.lang = v.lang } u.rate = +$('rate').value
+      const finish = () => { clearTimeout(t); done() }
+      // Some voices never report the end, so move on after the longest it could take.
+      const t = setTimeout(() => { speechSynthesis.cancel(); done() }, 4000 + text.length * 130)
+      u.onend = u.onerror = finish; this.u = u; speechSynthesis.speak(u)
+    })
+  },
+  // How many of the sentences in this piece are over, going by the time it has been playing.
+  passed() {
+    let chars = Math.max(0, (performance.now() - this.beganAt) / 1000 - .8) * 13 * +$('rate').value, n = 0
+    while (n < this.some.length - 1 && chars > this.some[n].length) chars -= this.some[n++].length
+    return n
+  },
+  silence() {
+    this.gen++; if (this.now) this.some = this.some.slice(this.passed())
+    const was = this.now && this.some[0]; this.now = ''
+    if (this.busy) { this.busy = false; this.last = was; this.until = performance.now(); if (this.claude) this.claude.stop().catch(() => {}); if ('speechSynthesis' in window) speechSynthesis.cancel() }
+    return was
+  },
+  // Drops everything not yet said. Returns the last thing that was, if there was more to come.
+  hush() { const hadMore = this.queue.length > 0, was = this.silence() || (hadMore ? this.last : ''); this.queue = []; draw(); return was },
+  // Goes quiet but keeps the rest for later, starting with the sentence that was cut short.
+  pause() { const was = this.silence(); if (was) this.queue.unshift(...this.some); draw() },
+}
+function fillVoices() {
+  const sel = $('voice'), want = keep.get(voice.claude ? 'cvoice' : 'voice', '')
+  let list
+  if (voice.claude) list = [['', 'My Claude voice'], ['buttery', 'Buttery'], ['airy', 'Airy'], ['glassy', 'Glassy'], ['rounded', 'Rounded']]
+  else {
+    const lang = (navigator.language || 'en').slice(0, 2)
+    // A voice on this computer keeps replies on this computer, so those come first.
+    const score = v => (v.localService ? 30 : 0) + (/natural|neural|premium/i.test(v.name) ? 8 : 0) + (/enhanced|siri/i.test(v.name) ? 6 : 0) + (/google/i.test(v.name) ? 4 : 0) + (/samantha|ava|allison|zoe/i.test(v.name) ? 3 : 0) + (v.default ? 1 : 0) - (/albert|bad news|bahh|bells|boing|bubbles|cellos|jester|organ|trinoids|whisper|wobble|zarvox|fred|ralph|junior|kathy|superstar|good news/i.test(v.name) ? 20 : 0)
+    const all = 'speechSynthesis' in window ? speechSynthesis.getVoices() : []
+    const mine = all.filter(v => v.lang.slice(0, 2) === lang)
+    list = (mine.length ? mine : all).sort((a, b) => score(b) - score(a)).slice(0, 25).map(v => [v.voiceURI, v.name.replace(/ Online \(Natural\).*/, '') + (v.localService ? '' : ' (online)')])
+  }
+  sel.replaceChildren(...list.map(([v, n]) => new Option(n, v)))
+  if (list.some(([v]) => v === want)) sel.value = want
+}
+
+/* ---------- listening ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition
+const ears = {
+  on: false, tap: false, text: '', finals: '', heardAt: 0, wordsAt: 0, level: 0, floor: .01, rec: null, fails: 0, track: null, dict: null, session: 0,
+  broken: null,
+  // Says so for as long as it lasts, instead of looking ready when nothing can be heard.
+  fault(title, why) { this.on = false; this.broken = { title, why }; hint(why); showTyping(true); draw() },
+  async retry() {
+    this.close(); this.broken = null; muted = false; hint('')
+    try { await this.open() } catch { this.fault('I can’t hear you', 'Allow the microphone for this page, then press Try again.') }
+    draw()
+  },
+  async open() {
+    if (this.tap) return this.tapStart()
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+      this.track = this.stream.getAudioTracks()[0]
+      this.ac = new AudioContext(); this.an = this.ac.createAnalyser(); this.an.fftSize = 512; this.buf = new Float32Array(512)
+      this.ac.createMediaStreamSource(this.stream).connect(this.an)
+    } catch (e) { if (e.name === 'NotAllowedError') throw e }
+    this.on = true; this.listen()
+  },
+  listen() {
+    if (!this.on || muted || this.tap || this.rec) return
+    const id = ++this.session, rec = this.rec = new SR(), born = performance.now(); this.isLate = voice.busy
+    rec.continuous = true; rec.interimResults = true; rec.lang = navigator.language || 'en-US'
+    rec.onresult = e => {
+      if (id !== this.session) return
+      this.fails = 0; this.hear(Core.joined([this.carry, ...[...e.results].map(r => r[0].transcript)]))
+    }
+    rec.onerror = e => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') this.fault('I can’t hear you', 'Allow the microphone for this page, then press Try again. You can also type.')
+      else if (e.error === 'audio-capture') this.fault('No microphone found', 'Plug one in, then press Try again. You can also type.')
+      else if (e.error === 'network') { this.fails++; hint('Speech recognition lost its connection. Trying again.') }
+    }
+    rec.onend = () => {
+      if (id !== this.session) return
+      this.rec = null; this.carry = this.text ? this.text + ' ' : ''; this.mixed = false
+      if (performance.now() - born < 1000) this.fails++
+      if (this.on && !muted) setTimeout(() => this.listen(), Math.min(5000, 120 * 2 ** Math.min(this.fails, 6)))
+    }
+    try { this.track?.readyState === 'live' ? rec.start(this.track) : rec.start() } catch { this.rec = null; setTimeout(() => this.listen(), 400) }
+  },
+  carry: '', mixed: false, maybe: null, scrap: null, deaf: false, isLate: false, isAuto: false, isOpening: false,
+  hear(text) {
+    text = text.replace(/\s+/g, ' ').trim(); if (!text || !live) return
+    const now = performance.now(), since = now - voice.until, isShort = Core.size(text) <= 5
+    this.scrap = null
+    // Our own voice can reach the mic while we talk and for a moment after.
+    if (voice.busy || this.mixed || since < (this.echo ? 2500 : 1500)) {
+      const own = Core.afterEcho(text, isShort ? voice.near() : voice.spoken)
+      const isUrgent = Core.isSharp(text) && !Core.opens(text, voice.now) && !Core.opens(text, voice.last)
+      // If listening restarted while we spoke, an echo can begin in the middle of a sentence.
+      const isMiddle = this.isLate && !this.text && !isUrgent && Core.size(text) > 2 && !Core.afterEcho(text, voice.near().join(' '))
+      if ((!own && !isUrgent) || isMiddle) {
+        if (isMiddle && voice.asked()) this.maybe = { text, at: now }
+        // Taken for a person a moment ago, but it was us, misheard. The reply picks up again.
+        if (this.text && !this.mixed) { this.text = this.carry = ''; caption('You', '', true) }
+        this.echo = true; return
+      }
+      if (own && own !== text) { this.mixed = true; text = own }
+      if (voice.busy) {
+        if (Core.isBackchannel(text)) { this.echo = true; this.maybe = { text, at: now }; return }
+        // Very short scraps are often our own voice misheard, so they have to last a moment.
+        if (!Core.isSharp(text) && Core.size(text) < 3) { this.echo = true; this.scrap = this.maybe = { text, at: now }; return }
+        voice.pause()
+      }
+    }
+    this.take(text, now)
+  },
+  take(text, now) {
+    if (closing && Core.isParting(text)) return
+    isFresh = false
+    this.echo = false; this.maybe = null
+    if (text !== this.text) { this.wordsAt = now; this.heardAt = now }
+    this.text = text
+    if (closing) cancelBye()
+    caption('You', text, true); draw()
+  },
+  // Start clean after each turn so old words can never be sent twice.
+  reset() { this.text = this.carry = ''; this.echo = this.mixed = false; this.maybe = this.scrap = null; caption('You', '', true); if (this.rec) { const r = this.rec; this.session++; this.rec = null; r.onend = () => this.listen(); try { r.abort() } catch {} } },
+  afterSpeech() {
+    // An answer given over the last words of a question still counts.
+    const early = !this.text && this.maybe && voice.asked() && performance.now() - this.maybe.at < 1200 && this.maybe.text
+    if (this.echo && !this.text) this.reset()
+    if (early && live) { this.carry = early + ' '; this.take(early, performance.now()) }
+    if (this.tap && live && !working && !holding) this.tapStart(true)
+  },
+  measure() {
+    if (!this.an) { this.level = this.text ? .5 : .1; return }
+    this.an.getFloatTimeDomainData(this.buf); let sum = 0; for (const x of this.buf) sum += x * x
+    const rms = Math.sqrt(sum / this.buf.length)
+    this.floor += (rms - this.floor) * (rms < this.floor ? .2 : .004)
+    this.level = Math.min(1, rms * 9)
+    if (rms > Math.max(.012, this.floor * 3) && !voice.busy) this.heardAt = performance.now()
+  },
+  /* Inside the Claude app there is no open mic, only Claude's own dictation, one press per turn. */
+  async tapStart(quiet) {
+    if (this.on || !this.dict) return
+    if (this.isOpening || committing) return
+    this.isOpening = true; this.isAuto = !!quiet; this.deaf = false; voice.pause()
+    try { await this.dict.start(); this.on = true; this.heardAt = this.wordsAt = performance.now(); hint('Pause when you’re done and I’ll answer.') }
+    catch (e) { if (!quiet || e.code === 'not_granted') hint(e.code === 'not_granted' ? 'Dictation is turned off for this page. You can type below.' : 'Press Tap to talk when you want to speak.') }
+    finally { this.isOpening = false }
+    draw()
+  },
+  async tapStop() { if (!this.on) return; this.on = false; await this.dict.stop().catch(() => {}); draw() },
+  close() { this.on = false; this.session++; try { this.rec?.abort() } catch {} this.rec = null; this.stream?.getTracks().forEach(t => t.stop()); this.ac?.close().catch(() => {}); this.an = this.ac = this.stream = this.track = null; this.dict?.stop().catch(() => {}); this.text = this.carry = '' },
+}
+
+/* ---------- the conversation ---------- */
+// Speaking over Claude only pauses it. What was said then decides whether the rest is dropped.
+function cutIn() {
+  const at = voice.hush(); dead = turn
+  if (at) link.send({ type: 'cut', heard: at })
+}
+let committing = false
+async function commit() {
+  if (committing) return
+  committing = true
+  try { if (ears.tap) await ears.tapStop() } finally { committing = false }
+  const text = ears.text; ears.reset(); ears.deaf = ears.tap; if (text && live) handle(text)
+  if (!voice.busy && !voice.queue.length) ears.afterSpeech()
+}
+function handle(text) {
+  isFresh = false
+  if (closing) cancelBye()
+  caption('You', text); hint('')
+  if (Core.isHold(text)) { holding = true; voice.pause(); hint('I’ll wait. Just start talking when you’re ready.'); draw(); return }
+  const wasHolding = holding; holding = false
+  const hasMore = voice.queue.length > 0 || (working && dead !== turn)
+  if (hasMore && (Core.isResume(text) || (Core.isBackchannel(text) && (wasHolding || (spokeThisTurn && !voice.asked()))))) { voice.pump(); draw(); return }
+  if (Core.isStop(text)) { voice.hush(); dead = turn; stoppedAt = performance.now(); link.send({ type: 'stop' }); working = asking = isDue = false; hint('Stopped.'); draw(); return }
+  const f = Core.farewell(text)
+  if (f.rest) {
+    // A new request replaces whatever was still waiting to be said.
+    cutIn(); stoppedAt = -1e9
+    link.send({ type: 'say', text: f.bye ? f.rest : text }); working = isDue = true; asking = false; spokeThisTurn = false; nudges = 0; askedAt = performance.now()
+  }
+  if (f.bye) goodbye(!!f.rest)
+  draw()
+}
+let kept = []
+function goodbye(hasWork) {
+  voice.pause(); kept = voice.queue; voice.queue = []
+  voice.say(hasWork ? 'On it. Bye.' : working ? 'Okay, I’ll keep working. Bye.' : 'Bye.')
+  hint('Hanging up. Keep talking to stay on.')
+  closing = setTimeout(() => hangUp(), 2200)
+}
+// Carries on from where the goodbye came in.
+function cancelBye() {
+  clearTimeout(closing); closing = null; voice.hush(); voice.queue = kept; kept = []
+  hint('Still here.'); speakNew(isDone)
+}
+async function hangUp(remote) {
+  if (!live) return
+  const hadFocus = $('during').contains(document.activeElement)
+  live = isIn = false; clearTimeout(closing); closing = null; kept = []; working = isDue = holding = asking = false; voice.hush(); ears.close(); ears.broken = null; lock?.release().catch(() => {}); lock = null
+  if (!remote) await Promise.race([link.send({ type: 'hangup' }), new Promise(r => setTimeout(r, 2500))])
+  link.close(); draw(); shown = 'Call ended'; $('status').textContent = shown
+  $('during').hidden = true; showTyping(false); if (hadFocus) $('status').focus()
+  hint(remote || 'Everything you said is in the chat. Type /talk there to call again.')
+  if (remote) voice.say(remote)
+  if (local) setTimeout(() => window.close(), remote ? 8000 : 1500)
+}
+// Nothing before our own join counts: a page opened late, or reloaded, is sent the whole call again.
+let joinKey = '', joined = null, toolHint = '', greet = null
+function onEvent(e) {
+  if (e.type === 'joined') {
+    if (e.k === joinKey && joined) { isIn = true; joined(); joined = null }
+    else if (isIn && e.k !== joinKey) hangUp('This call moved to another tab.')
+    return
+  }
+  if (e.type === 'hello') { if (e.where) $('where').textContent = e.where; return }
+  if (!isIn) return
+  if (e.type === 'greet') { greet?.(e.text); greet = null; return }
+  if (e.type !== 'ask' && e.type !== 'bye' && !(e.type === 'text' && !e.delta.trim())) asking = false
+  if (e.type === 'turn') newTurn(e.turn)
+  else if (e.type === 'text') { if (e.turn !== turn) newTurn(e.turn); turnText += e.delta; speakNew(false) }
+  else if (e.type === 'tool') { working = true; run = 0; if (!voice.busy && !ears.text) { hint(e.label); toolHint = e.label } }
+  else if (e.type === 'ask') { asking = true; voice.say(e.text); hint(e.text) }
+  else if (e.type === 'end') { if (e.turn !== turn) return; isDone = true; speakNew(true); if (isDue) return; working = false; if (e.reason === 'error') voice.say('Something went wrong there. The details are in the chat.'); if (!voice.busy) { hint(''); ears.afterSpeech() } }
+  else if (e.type === 'problem') { working = isDue = false; voice.say(e.text) }
+  else if (e.type === 'bye') hangUp(e.text || 'The chat ended the call.')
+  draw()
+}
+function newTurn(id) {
+  isDue = isDone = false; turn = id; turnText = ''; said = run = 0; skipped = false; working = true
+  // Already on its way when they said stop.
+  if (performance.now() - stoppedAt < 5000) dead = id
+}
+// A long stretch of talk is cut short, but each step of a job gets its own allowance
+// and the last sentences, where the result or the question is, are always said.
+const LONGEST = 24
+function speakNew(done) {
+  if (dead === turn || closing) return
+  const list = Core.sentences(turnText, done)
+  for (; said < list.length; said++) {
+    if (run >= LONGEST) { if (!skipped) voice.say('There’s more, and it’s all in the chat.'); skipped = true; continue }
+    run++; skipped = false; spokeThisTurn = true; voice.say(list[said])
+    if (toolHint && $('hint').textContent === toolHint) hint('')
+    toolHint = ''
+  }
+  if (done && skipped) { skipped = false; for (const x of list.slice(-2)) voice.say(x) }
+}
+function tick() {
+  if (!live || !isIn) return
+  ears.measure(); const now = performance.now(), s = Math.floor((now - startedAt) / 1000)
+  $('clock').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')
+  if (ears.scrap && voice.busy && now - ears.scrap.at > 700) { const { text } = ears.scrap; ears.scrap = null; voice.pause(); ears.take(text, now) }
+  if (ears.text && !voice.busy) {
+    const wait = Core.waitMs(ears.text, +$('patience').value)
+    // Trust the mic level, but steady background noise can't hold a turn open forever.
+    if (now - ears.heardAt >= wait || now - ears.wordsAt >= wait + 4000) commit()
+  }
+  // Pressed, then said nothing: after a while, what Claude has to say comes first.
+  if (ears.tap && ears.on && !ears.text && voice.queue.length && now - ears.wordsAt > 5000) ears.isAuto = true
+  if (holding && voice.queue.length && !ears.text) hint('I have something for you. Say “go on” when you’re ready.')
+  voice.pump()
+  if (working && !spokeThisTurn && !holding && !offline && !voice.busy && !ears.text && now - askedAt > [12000, 90000][nudges]) { nudges++; voice.say(asking ? 'I’m still waiting for your okay in the chat.' : nudges > 1 ? 'This one is taking a while. I’m still on it.' : 'Still working on it.') }
+  draw()
+}
+
+/* ---------- link to the chat: a local relay, or this page's private database ---------- */
+// Keeps trying while the call lasts, and says out loud when words aren't getting through.
+async function insist(ev, attempt) {
+  const since = performance.now()
+  for (let i = 0; ; i++) {
+    try { await attempt(); if (offline) { offline = false; hint('') } return } catch {}
+    if (ev.type === 'beat' || (!live && i > 3)) return
+    if (performance.now() - since > 60000 && ev.type === 'say') { offline = false; working = false; voice.say('That didn’t get through to the chat. Please say it again.'); return }
+    if (i === 3 && live) { offline = true; hint('Can’t reach the chat. Trying again.'); if (ev.type === 'say') voice.say('I’m having trouble reaching the chat. I’ll keep trying.') }
+    await new Promise(r => setTimeout(r, Math.min(4000, 300 * 2 ** i)))
+  }
+}
+const post = (path, data, key) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-talk-key': key || '' }, body: JSON.stringify(data) })
+async function localLink() {
+  let key = ''; try { key = sessionStorage.getItem('talk.key') || '' } catch {}
+  const code = location.hash.slice(1)
+  if (code) { const r = await post('/join', { code }); if (r.ok) { key = (await r.json()).key; try { sessionStorage.setItem('talk.key', key) } catch {} } history.replaceState(null, '', '/') }
+  if (!key) throw { why: 'This link has been used. Type /talk in your chat for a new one.' }
+  let last = 0, tail = Promise.resolve(), es, outage
+  return {
+    open() {
+      return new Promise((ok, no) => {
+        setTimeout(() => no({ why: 'The chat isn’t reachable. Type /talk there for a new link.' }), 6000)
+        es = new EventSource('/events?key=' + encodeURIComponent(key))
+        es.onmessage = m => { const n = +m.lastEventId; if (n > last) { last = n; onEvent(JSON.parse(m.data)) } }
+        es.onopen = () => { ok(); clearTimeout(outage); outage = 0; if (live && $('hint').textContent.startsWith('Reconnecting')) hint('') }
+        es.onerror = () => { if (es.readyState === 2) { no({ why: 'The chat isn’t reachable. Type /talk again.' }); hangUp('The chat closed, so the call ended.') } else if (live) { hint('Reconnecting…'); outage ||= setTimeout(() => { es.close(); hangUp('The chat closed, so the call ended.') }, 15000) } }
+      })
+    },
+    send(ev) { return tail = tail.then(() => insist(ev, async () => { const r = await post('/say', ev, key); if (!r.ok) throw r.status })) },
+    close() { es?.close(); clearTimeout(outage) },
+  }
+}
+async function cloudLink() {
+  const db = await window.claude?.use('db'), id = location.hash.slice(1)
+  if (!db) throw { why: 'Open this page from claude.ai while signed in.' }
+  if (!/^c[a-z0-9]{8,}$/.test(id)) throw { why: 'Type /talk in a Claude Code chat to get a call link.' }
+  if (!(await db.doc('calls/' + id).get()).exists) throw { why: 'This call has ended. Type /talk in your chat for a new one.' }
+  let n = Date.now(), last = 0, stop, unwatch, tail = Promise.resolve(), beat, seenAt = 0
+  const mine = []
+  // If the chat vanished it can't tidy up, so what this page wrote or was sent is deleted here.
+  const lost = async why => {
+    if (!live) return
+    hangUp(why); clearInterval(beat); await tail
+    for (const p of [...mine.map(k => 'up/' + k), ...Array.from({ length: last }, (_, i) => 'down/' + (i + 1))]) await db.doc(`calls/${id}/${p}`).delete().catch(() => {})
+  }
+  const send = ev => tail = tail.then(() => { const k = ++n; mine.push(k); return insist(ev, () => db.doc(`calls/${id}/up/${k}`).set({ n: k, ev })) })
+  return {
+    async open() {
+      stop = db.collection(`calls/${id}/down`).orderBy('n').onSnapshot(s => { for (const d of s.docs) { const x = d.data(); if (x.n > last) { last = x.n; x.ev.forEach(onEvent) } } }, () => hangUp('The connection to the chat was lost. Type /talk to call again.'))
+      // The chat stamps the call every minute and deletes it at the end.
+      seenAt = performance.now()
+      unwatch = db.doc('calls/' + id).onSnapshot(s => { if (s.exists) seenAt = performance.now(); else setTimeout(() => lost('The call ended. Type /talk in your chat for a new one.'), 1500) }, () => {})
+      beat = setInterval(() => { if (performance.now() - seenAt > 200000) lost('The chat stopped answering, so the call ended.'); else send({ type: 'beat' }) }, 25000)
+    },
+    send, close() { stop?.(); unwatch?.(); clearInterval(beat) },
+  }
+}
+
+/* ---------- controls ---------- */
+let lock = null, timer = null
+const wake = async () => { try { lock = await navigator.wakeLock.request('screen') } catch {} }
+function startTimer() {
+  if (timer) return
+  // A worker's clock keeps running when this window is behind others.
+  try { timer = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),100)'], { type: 'text/javascript' }))); timer.onmessage = tick; timer.onerror = () => { timer = setInterval(tick, 100) } } catch { timer = setInterval(tick, 100) }
+}
+$('join').onclick = async () => {
+  const hadFocus = document.activeElement === $('join')
+  $('join').disabled = true; shown = 'Calling'; $('status').textContent = shown; hint('')
+  if ('speechSynthesis' in window && !voice.claude) speechSynthesis.speak(new SpeechSynthesisUtterance(''))
+  // Dictation has to start inside this press, before anything is awaited.
+  const first = ears.tap ? ears.tapStart() : null
+  try {
+    link ||= await makeLink(); isIn = false; await link.open(); live = true
+    await (first || (SR ? ears.open() : null))
+    const greeting = new Promise(ok => { greet = ok })
+    joinKey = Math.random().toString(36).slice(2)
+    await new Promise((ok, no) => { joined = ok; link.send({ type: 'join', k: joinKey }); setTimeout(() => no({ why: 'The chat isn’t answering. Type /talk there for a new link.' }), 15000) })
+    if (!live) { $('join').disabled = false; return }
+    $('before').hidden = true; $('during').hidden = false; if (hadFocus) $('status').focus()
+    if (!SR && !ears.tap) { hint('This browser can’t listen. Open the call in Chrome, or type here.'); showTyping(true) }
+    isFresh = true; startedAt = performance.now(); wake(); startTimer(); draw()
+    // The chat says where things stand. If it takes too long, a plain hello will do.
+    const text = await Promise.race([greeting, new Promise(ok => setTimeout(() => ok(''), 3000))]); greet = null
+    // Not if the talking has already begun.
+    if (live && isFresh && !working) { if (ears.tap) await ears.tapStop() }
+    if (live && isFresh && !working) voice.say(text ? 'Hey. ' + text : 'Hey, I’m here.')
+  } catch (e) {
+    live = isIn = false; joined = null; link?.close(); link = local ? link : null; ears.close(); ears.broken = null
+    $('before').hidden = false; $('during').hidden = true; draw()
+    fail(e?.name === 'NotAllowedError' ? 'Microphone needed' : 'Couldn’t connect', e?.why || (e?.name === 'NotAllowedError' ? 'Allow the microphone, then press Join call again.' : 'Please try again.'))
+  }
+  $('join').disabled = false
+}
+function showTyping(on) { $('typeform').hidden = !on; $('typing').setAttribute('aria-expanded', String(on)) }
+$('typing').onclick = () => { showTyping($('typeform').hidden); if (!$('typeform').hidden) $('typed').focus() }
+navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (live && ears.broken) ears.retry() })
+$('hang').onclick = () => hangUp()
+$('send').onclick = () => commit()
+$('mute').onclick = () => {
+  if (ears.broken) return ears.retry()
+  if (ears.tap) return ears.on ? commit() : ears.tapStart()
+  if (!muted && ears.text) commit() // what was said before muting still counts
+  muted = !muted; ears.stream?.getAudioTracks().forEach(t => t.enabled = !muted)
+  if (muted) { ears.reset() } else ears.listen(); draw()
+}
+$('typeform').onsubmit = e => { e.preventDefault(); const t = $('typed').value.trim(); if (!t) return; if (!live) return hint('Join the call first.'); $('typed').value = ''; if (ears.tap) ears.tapStop(); handle(t); $('captions').scrollTop = 1e9 }
+addEventListener('keydown', e => { if (!live || /INPUT|SELECT|BUTTON|SUMMARY/.test(e.target.tagName)) return; if (e.key === 'm') $('mute').click(); else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); commit() } else if (e.key === 'Escape' && voice.busy) { e.preventDefault(); cutIn() } })
+for (const id of ['rate', 'patience']) { $(id).value = keep.get(id, '1'); $(id).onchange = () => keep.set(id, $(id).value) }
+$('voice').onchange = () => { keep.set(voice.claude ? 'cvoice' : 'voice', $('voice').value); if (live && !voice.busy) voice.say('This is how I sound now.') }
+document.addEventListener('visibilitychange', () => { if (live && !document.hidden) { wake(); ears.listen() } })
+const makeLink = local ? localLink : cloudLink
+async function boot() {
+  if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { if (!voice.claude) fillVoices() }
+  fillVoices()
+  $('privacy').textContent = SR ? 'Your browser turns your speech into text (Chrome uses Google’s service for this). Voices marked online are read out by the browser maker’s service. No audio is saved.' : 'No audio is saved.'
+  if (local) {
+    // Use up the one-time code at once, so nobody else can.
+    try { link = await localLink() } catch (e) { fail('Couldn’t connect', e?.why || 'Type /talk in your chat for a new link.') }
+    return
+  }
+  $('join').disabled = true; hint('Connecting…')
+  const cl = window.claude, late = new Promise(r => setTimeout(() => r([null, null, null]), 15000))
+  const [tts, dict, perm] = cl ? await Promise.race([Promise.all(['tts', 'dictation', 'permissions'].map(n => cl.use(n).catch(() => null))), late]) : [null, null, null]
+  voice.claude = tts; fillVoices()
+  const openMic = SR && (await perm?.state?.('speech').catch(() => null)) !== 'unavailable'
+  if (!openMic && dict) {
+    ears.tap = true; ears.dict = dict; let done = ''
+    dict.onFinal(e => { if (ears.deaf) return; done += e.text; ears.hear(done) }); dict.onPartial(e => { if (e.text && !ears.deaf) ears.hear(done + ' ' + e.text) })
+    dict.onState(e => { if (e.state === 'starting') done = ''; if (e.state === 'idle') { ears.on = false; if (ears.text && live && !committing) commit(); draw() } })
+    $('privacy').textContent = 'Here you press once for each turn. For a hands-free call, open this page in Chrome. No audio is saved.'
+  }
+  hint(ears.tap ? 'Press once each time you want to speak. Open in Chrome for hands-free.' : 'Say “bye” any time to hang up.'); $('join').disabled = false; draw()
+}
+boot()
+globalThis.__talk = { ears, voice, onEvent, state: () => ({ live, muted, working, turn, said, holding, asking, offline, isIn, closing: !!closing }) }
+}
+</script>
+</body>
+</html>
