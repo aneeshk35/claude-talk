@@ -55,3 +55,14 @@ export function toolLabel(tool: string): string {
   const app = /^mcp__(.+?)__/.exec(tool)?.[1]
   return app ? `Using ${app.replace(/^claude_ai_/, '').replace(/[_-]+/g, ' ')}` : 'Working on it'
 }
+
+/** What to say when a prompt on screen is waiting for the person. */
+export function waitText(waitingFor: string | undefined, tools: string[]): string {
+  if (tools.includes('AskUserQuestion')) return 'I have a question for you on screen, in the chat. Answer it there, or just tell me.'
+  if (waitingFor !== 'permission prompt') return 'Something in the chat is waiting for you on screen.'
+  const kinds = new Set(tools.map(toolLabel))
+  const [only] = kinds
+  return kinds.size === 1 && only && only !== 'Working on it'
+    ? `I need your okay on screen, in the chat, for this: ${only.charAt(0).toLowerCase()}${only.slice(1)}.`
+    : 'I need your okay on screen, in the chat.'
+}

@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Call } from '../types'
 import { openCloud } from './cloud'
 import { openLocal } from './local'
-import { OVER, RULES, toolLabel } from './messages'
+import { OVER, RULES, toolLabel, waitText } from './messages'
 import type { FromPage, Line } from './messages'
 
 const shown = atom({ plugin: 'talk', key: 'call' } as const, null as Call | null, { shape: 'call-1' })
@@ -20,6 +20,9 @@ const now = {
   turnId: null as string | null,
   part: 0, // a turn the person steers mid-way is several spoken parts
   tools: 0, // how many of Claude's own tools are running this moment
+  asked: [] as string[], // tools Claude called in this step, by name
+  isAsked: false, // it has finished asking for them, so they are running or about to
+  isWaiting: false, // a prompt on screen is waiting for the person
   queue: Promise.resolve() as Promise<unknown>,
   stops: 0, // goes up each time they say stop
   pending: new Set<string>(), // words handed over whose turn has not begun
@@ -106,8 +109,10 @@ async function say($: EngineInterface, text: string, stops: number) {
     await note($, `The user cut in while this was being read to them, and heard nothing after it: "${now.cut}"`)
     now.cut = ''
   }
-  if (now.turnId !== null && now.tools > 0) {
-    // A tool is running: pass the words into the work rather than killing it.
+  // A question form would hold their words back until it is answered, so a spoken answer replaces it.
+  const isForm = now.isWaiting && now.asked.includes('AskUserQuestion')
+  if (now.turnId !== null && !isForm && (now.tools > 0 || now.isWaiting || now.isAsked)) {
+    // A tool is running, or waiting for an okay: pass the words into the work rather than killing it.
     now.part += 1
     now.line?.send({ type: 'turn', turn: name() })
     void submit($, text, false).catch(() => undefined)
@@ -218,6 +223,8 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       now.turnId = e.turnId
       now.part = now.tools = 0
+      now.asked = []
+      now.isAsked = false
       now.heard = ''
       now.greeting = Promise.resolve('')
       if (now.dropped.delete(e.text)) await $.turn.abort({ turnId: e.turnId }).catch(() => undefined)
@@ -231,12 +238,15 @@ export const register: Register = on => {
     if (e.agentId !== undefined) return yield* stream
     let hasText = false
     now.heard = ''
+    now.asked = []
+    now.isAsked = false
     for (;;) {
       const got = await stream.next()
       if (got.done) {
         // Close the paragraph, so its last sentence is spoken before the tools run.
         if (hasText && now.isJoined) now.line?.send({ type: 'text', turn: name(), delta: '\n\n' })
         if (hasText) now.heard += '\n\n'
+        now.isAsked = now.asked.length > 0
         return got.value
       }
       if (got.value.kind === 'text' && got.value.text) {
@@ -245,6 +255,7 @@ export const register: Register = on => {
         if (now.isJoined) now.line?.send({ type: 'text', turn: name(), delta: got.value.text })
       }
       // A long tool call can take a while to write, so what Claude says first goes out before it.
+      if (got.value.kind === 'tool') now.asked.push(got.value.name)
       if (got.value.kind === 'tool' && hasText) {
         hasText = false
         now.heard += '\n\n'
@@ -254,13 +265,11 @@ export const register: Register = on => {
     }
   })
 
-  on('tool.call', async ($, e, next) => {
+  // Comes after the permission check, so it sees work begin and end and has no say in what is allowed.
+  on('tool.run', async ($, e, next) => {
     // This mod's own calls to the call page come through here too; they are not Claude working.
     if (e.agentId !== undefined || next.origin.plugin !== 'engine') return next(e)
-    if (now.line && now.isJoined) {
-      if (e.tool === 'AskUserQuestion') return { deny: 'The user is on a voice call and can’t see a form. Ask the question out loud instead, in one short sentence, and end your turn.' }
-      now.line.send({ type: 'tool', label: toolLabel(e.tool) })
-    }
+    if (now.isJoined) now.line?.send({ type: 'tool', label: toolLabel(e.tool) })
     const { turnId, stops } = now
     now.tools += 1
     try {
@@ -273,8 +282,11 @@ export const register: Register = on => {
     }
   })
 
-  on('classic.PermissionRequest', ($, e, next) => {
-    if (now.isJoined) now.line?.send({ type: 'ask', text: `I need your okay on screen, in the chat, for this: ${toolLabel(e.tool_name).toLowerCase()}.` })
+  // Only reports that a prompt is up; the answer is the person's alone.
+  on('session.state', ($, e, next) => {
+    const isWaiting = e.status === 'waiting'
+    if (isWaiting && !now.isWaiting && now.isJoined) now.line?.send({ type: 'ask', text: waitText(e.waitingFor, now.asked) })
+    now.isWaiting = isWaiting
     return next(e)
   })
 
@@ -283,6 +295,8 @@ export const register: Register = on => {
       if (now.isJoined) now.line?.send({ type: 'end', turn: name(), reason: e.reason })
       now.turnId = null
       now.tools = 0
+      now.asked = []
+      now.isAsked = false
     }
     return next(e)
   })

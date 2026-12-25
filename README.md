@@ -34,6 +34,10 @@ Then start a new chat and type `/talk`.
 - On your own computer: Node, Bun or Python 3, to run a small local relay (127.0.0.1 only).
 - In a cloud chat: the Claude artifacts connection. The first call makes one private page in your account, "Talk to this chat", and later calls reuse it.
 
+## What it can and can't do in your chat
+
+Talk never approves anything for you, and it has no say in which tools Claude may use. Its hook on tools runs after Claude Code's own permission check, so it can see that work has started or finished. Like any plugin with code, it runs with your user account's access.
+
 ## What it stores
 
 No audio and no separate transcript. The call is ordinary messages in your chat. In a cloud chat the words pass through the private page's database and are deleted when the call ends. If the chat dies mid-call, the page deletes them within a few minutes, or the next `/talk` does.
