@@ -1,6 +1,6 @@
 {
   "name": "talk",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Type /talk to call the chat you are in: speak, hear Claude answer, and say bye to hang up.",
   "types": "./types/index.d.ts",
   "license": "MIT"

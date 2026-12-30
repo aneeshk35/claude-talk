@@ -258,7 +258,29 @@ const Core = (() => {
     .replace(/(?:[\w.@~-]*\/)+([\w.-]+\.\w{1,5})(?::\d+)?/g, '$1')
     .replace(/\*\*|__|~~/g, '').replace(/(^|\W)[*_](\S[^*_]*)[*_](?=\W|$)/g, '$1$2').replace(/<\/?[a-z][^>]*>/gi, '')
     .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '').replace(/\s*(?:→|->|=>)\s*/g, ' to ').replace(/\s+/g, ' ').trim()
-  return { norm, words, isParting, size, isSharp, isResume, farewell, isHold, isStop, isBackchannel, waitMs, isEcho, afterEcho, joined, opens, pieces, sentences, plain }
+  // Written forms a voice stumbles over, as a person would say them.
+  const EXT = { tsx: 'T S X', jsx: 'J S X', ts: 'T S', js: 'J S', mjs: 'M J S', py: 'pie', md: 'M D', json: 'jason', html: 'H T M L', css: 'C S S', txt: 'text', png: 'P N G', jpg: 'jay peg', svg: 'S V G', pdf: 'P D F', csv: 'C S V', yml: 'yammel', yaml: 'yammel', sh: 'S H', env: 'env', sql: 'S Q L', toml: 'toml', lock: 'lock', go: 'go', rs: 'R S', rb: 'R B', swift: 'swift', docx: 'doc X', xlsx: 'X L S X', zip: 'zip' }
+  const speakable = s => s
+    .replace(/\bv(?=\d+\.\d)/g, 'version ').replace(/\d+(?:\.\d+){2,}/g, m => m.split('.').join(' point '))
+    .replace(/([\w)])\.([a-z]{2,5})\b(?!\.\w)/g, (m, a, x) => Object.hasOwn(EXT, x) ? `${a} dot ${EXT[x]}` : m)
+    .replace(/(\p{Ll}{2})(\p{Lu}\p{Ll})/gu, '$1 $2').replace(/(\w)_+(?=\w)/g, '$1 ').replace(/(\w)\(\)/g, '$1')
+    .replace(/(\w)\/(?=\w)/g, '$1 slash ').replace(/\s*&\s*/g, ' and ').replace(/\s+/g, ' ').trim()
+  // The start of a reply is said as soon as its first few words are ready.
+  function firstPart(text) {
+    if (text.length < 70) return [text]
+    const m = /^.{18,90}?[,;:](?=\s)/.exec(text)
+    return m && text.length - m[0].length > 15 ? [m[0], text.slice(m[0].length).trim()] : [text]
+  }
+  // A clear "stop" or "wait" at the end of what the mic heard, when the rest may be our own voice. Words we just said ourselves don't count.
+  const callIn = (text, said) => {
+    const w = norm(text).split(' ').filter(Boolean), own = new Set(norm(said).split(' '))
+    for (let n = Math.min(3, w.length); n > 0; n--) {
+      const tail = w.slice(-n), call = tail.join(' ')
+      if ((isStop(call) || isHold(call)) && !tail.every(x => own.has(x)) && !/^(?:don't|not|never|to|can't|won't)$/.test(w[w.length - n - 1] || '')) return call
+    }
+    return ''
+  }
+  return { callIn, speakable, firstPart, norm, words, isParting, size, isSharp, isResume, farewell, isHold, isStop, isBackchannel, waitMs, isEcho, afterEcho, joined, opens, pieces, sentences, plain }
 })()
 /* END CORE */
 {
@@ -302,6 +324,83 @@ function caption(who, text, isLive) {
   if (isAtEnd) box.scrollTop = 1e9
 }
 
+/* ---------- Claude's own voice: Kokoro, running in this window ---------- */
+// Sound made here is something the browser can take back out of the microphone. The computer's own voices are not.
+const neural = {
+  state: 'off', key: '', worker: null, ac: null, gain: null, jobs: new Map(), made: new Map(), n: 0, nextAt: 0, over: null, waiting: [], slow: 0, limit: 1.1, // seconds of work it may take for each second of speech
+  VOICES: [['af_heart', 'Heart, warm'], ['af_nicole', 'Nicole, close to a whisper'], ['af_bella', 'Bella, bright'], ['am_michael', 'Michael, calm']],
+  canRun: local && window.crossOriginIsolated && /^en/i.test(navigator.language || 'en'),
+  get isChosen() { return this.canRun && !voice.claude && this.state !== 'failed' && $('voice').value.startsWith('kokoro:') },
+  get speed() { return .95 * +$('rate').value },
+  load(key) {
+    this.key ||= key
+    if (this.state !== 'off' || !this.isChosen || !this.key) return
+    this.state = 'loading'
+    this.worker = new Worker('/voice/speak.js', { type: 'module' })
+    this.worker.onerror = () => this.fail()
+    this.worker.onmessage = ({ data: m }) => {
+      if (m.type === 'progress') { this.state = 'fetching'; if (!live) hint(`Getting Claude’s voice, only this once: ${m.pc}% of ${m.mb} MB. You can join now and it will switch over.`) }
+      else if (m.type === 'loading') { this.state = 'loading'; if (!live) hint('Getting Claude’s voice ready…') }
+      else if (m.type === 'ready') { if (m.pace > this.limit) return this.fail(true); this.state = 'ready'; if (!live && !$('before').hidden) hint('Say “bye” any time to hang up.'); this.settle() }
+      else if (m.type === 'failed') this.fail()
+      else if (m.type === 'audio') { const j = this.jobs.get(m.id); this.jobs.delete(m.id); if (!j) return; if (m.audio) { this.rate(m); j.ok(m.audio) } else j.no(Error(m.why)) }
+    }
+    this.worker.postMessage({ type: 'load', key: this.key, voice: $('voice').value.slice(7), threads: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) })
+  },
+  settle() { this.waiting.splice(0).forEach(f => f()) },
+  fail(isSlow) {
+    this.state = 'failed'; this.worker?.terminate(); this.worker = null; for (const j of this.jobs.values()) j.no(Error('no voice')); this.jobs.clear(); this.made.clear(); this.settle()
+    hint(isSlow ? 'This computer is a little slow for Claude’s own voice, so it uses the built-in one.' : 'Claude’s own voice couldn’t load, so this call uses the built-in one.')
+  },
+  // A computer that can't keep up leaves holes in the talk, so it goes back to its own voice.
+  rate(m) {
+    const sec = m.audio.length / 24000; if (sec < 1.2) return
+    this.slow = m.ms / 1000 / sec > this.limit * 1.2 ? this.slow + 1 : 0
+    if (this.slow >= 3) this.fail(true)
+  },
+  // Worth a short wait when it is nearly there, but not a whole download.
+  async isReady() {
+    if (this.state === 'loading') await new Promise(ok => { this.waiting.push(ok); setTimeout(ok, 7000) })
+    return this.state === 'ready'
+  },
+  make(text) {
+    const v = $('voice').value.slice(7), k = [v, this.speed, text].join('|')
+    if (!this.made.has(k)) {
+      const id = ++this.n, p = new Promise((ok, no) => this.jobs.set(id, { ok, no })); p.catch(() => this.made.delete(k))
+      this.made.set(k, p); if (this.made.size > 12) this.made.delete(this.made.keys().next().value)
+      this.worker.postMessage({ type: 'make', id, text: Core.speakable(text), voice: v, speed: this.speed })
+    }
+    return this.made.get(k)
+  },
+  // Gets the next sentence ready while this one is playing.
+  ahead() { if (this.state === 'ready' && this.isChosen && voice.busy && !this.jobs.size && voice.queue.length) this.make(voice.queue[0]).catch(() => {}) },
+  open() { if (!this.canRun || this.ac) return; this.ac = new AudioContext(); this.gain = this.ac.createGain(); this.gain.connect(this.ac.destination) },
+  async speak(text) {
+    this.open(); if (this.ac.state !== 'running') await Promise.race([this.ac.resume(), new Promise(r => setTimeout(r, 1000))])
+    if (this.ac.state !== 'running') throw Error('no sound yet')
+    const gen = voice.gen, out = this.gain, isLead = this.nextAt < this.ac.currentTime - .4, parts = isLead ? Core.firstPart(text) : [text]
+    let last = null, isFirst = true
+    for (const [i, p] of parts.entries()) {
+      const making = this.make(p); if (parts[i + 1]) this.make(parts[i + 1]).catch(() => {})
+      const a = await making
+      if (gen !== voice.gen) return
+      if (!a.length) continue
+      const b = this.ac.createBuffer(1, a.length, 24000), src = this.ac.createBufferSource(); b.copyToChannel(a, 0); src.buffer = b; src.connect(out)
+      const from = Math.max(this.ac.currentTime + .02, this.nextAt); src.start(from); this.nextAt = from + b.duration + (i < parts.length - 1 ? .06 : .2); last = src
+      if (isFirst) { isFirst = false; voice.beganAt = performance.now() }
+    }
+    if (!last) return
+    await new Promise(ok => { this.over = ok; last.onended = ok; setTimeout(ok, (this.nextAt - this.ac.currentTime) * 1000 + 1500) })
+  },
+  stop() {
+    this.nextAt = 0; this.over?.(); this.over = null
+    if (!this.ac) return
+    // A quick fade, then a fresh path for whatever comes next.
+    const old = this.gain; old.gain.setTargetAtTime(0, this.ac.currentTime, .02); setTimeout(() => old.disconnect(), 150)
+    this.gain = this.ac.createGain(); this.gain.connect(this.ac.destination)
+  },
+}
+
 /* ---------- speaking ---------- */
 const voice = {
   busy: false, queue: [], spoken: [], until: 0, claude: null, gen: 0, now: '', last: '', some: [], beganAt: 0,
@@ -321,7 +420,7 @@ const voice = {
       const text = some.join(' '); this.some = some; this.beganAt = performance.now()
       this.last = this.now; this.now = text; this.spoken = [...this.spoken, ...Core.sentences(text, true)].slice(-60)
       caption('Claude', text); draw()
-      try { await (this.claude ? this.hosted(text) : this.system(text)) } catch (e) { if (gen === this.gen && e?.code && e.code !== 'stopped') { if (e.code === 'not_granted') { hint('Speaking is turned off for this page. Replies are in the captions.') } else await this.system(text) } }
+      try { await this.out(text) } catch (e) { if (gen === this.gen && e?.code && e.code !== 'stopped') { if (e.code === 'not_granted') { hint('Speaking is turned off for this page. Replies are in the captions.') } else await this.system(text) } }
     }
     if (gen !== this.gen) return
     this.busy = false; this.last = this.now; this.now = ''; this.until = performance.now(); draw(); ears.afterSpeech()
@@ -329,6 +428,20 @@ const voice = {
   // What the mic could be hearing right now: this sentence and the couple before it.
   near() { return this.spoken.slice(-3) },
   asked() { return /\?\W*$/.test(this.now || this.last) },
+  async out(text) {
+    if (this.claude) return this.hosted(text)
+    const gen = this.gen
+    if (neural.isChosen && await neural.isReady()) {
+      if (gen !== this.gen) return
+      this.isInside = true
+      try { return await neural.speak(text) } catch { if (gen !== this.gen) return }
+    }
+    if (gen !== this.gen) return
+    if (this.isInside !== false) { this.isInside = false; ears.leak = .6 }
+    this.beganAt = performance.now()
+    return this.system(text)
+  },
+  isInside: null, // whether the browser itself is playing the sound, and so can keep it out of the mic
   hosted(text) { const o = { rate: +$('rate').value }; if ($('voice').value) o.voice = $('voice').value; return this.claude.speak(text, o) },
   system(text) {
     if (!('speechSynthesis' in window)) return Promise.resolve()
@@ -350,7 +463,7 @@ const voice = {
   silence() {
     this.gen++; if (this.now) this.some = this.some.slice(this.passed())
     const was = this.now && this.some[0]; this.now = ''
-    if (this.busy) { this.busy = false; this.last = was; this.until = performance.now(); if (this.claude) this.claude.stop().catch(() => {}); if ('speechSynthesis' in window) speechSynthesis.cancel() }
+    if (this.busy) { this.busy = false; this.last = was; this.until = performance.now(); if (this.claude) this.claude.stop().catch(() => {}); neural.stop(); if ('speechSynthesis' in window) speechSynthesis.cancel() }
     return was
   },
   // Drops everything not yet said. Returns the last thing that was, if there was more to come.
@@ -359,7 +472,7 @@ const voice = {
   pause() { const was = this.silence(); if (was) this.queue.unshift(...this.some); draw() },
 }
 function fillVoices() {
-  const sel = $('voice'), want = keep.get(voice.claude ? 'cvoice' : 'voice', '')
+  const sel = $('voice'), want = keep.get(voice.claude ? 'cvoice' : 'speaker', '')
   let list
   if (voice.claude) list = [['', 'My Claude voice'], ['buttery', 'Buttery'], ['airy', 'Airy'], ['glassy', 'Glassy'], ['rounded', 'Rounded']]
   else {
@@ -369,6 +482,7 @@ function fillVoices() {
     const all = 'speechSynthesis' in window ? speechSynthesis.getVoices() : []
     const mine = all.filter(v => v.lang.slice(0, 2) === lang)
     list = (mine.length ? mine : all).sort((a, b) => score(b) - score(a)).slice(0, 25).map(v => [v.voiceURI, v.name.replace(/ Online \(Natural\).*/, '') + (v.localService ? '' : ' (online)')])
+    if (neural.canRun && neural.state !== 'failed') list = [...neural.VOICES.map(([v, n]) => ['kokoro:' + v, n]), ...list.map(([v, n]) => [v, 'Computer: ' + n])]
   }
   sel.replaceChildren(...list.map(([v, n]) => new Option(n, v)))
   if (list.some(([v]) => v === want)) sel.value = want
@@ -389,7 +503,12 @@ const ears = {
   async open() {
     if (this.tap) return this.tapStart()
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+      // Automatic gain would turn up whatever is left of our own voice, so it stays off.
+      const ask = echoCancellation => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation, noiseSuppression: true, autoGainControl: false } })
+      this.stream = await ask(true)
+      // Newer browsers can also take out what other programs play, such as the computer's own voice.
+      const can = this.stream.getAudioTracks()[0].getCapabilities?.().echoCancellation
+      if (Array.isArray(can) && can.includes('all')) await ask({ exact: 'all' }).then(s => { this.stream.getTracks().forEach(t => t.stop()); this.stream = s }, () => {})
       this.track = this.stream.getAudioTracks()[0]
       this.ac = new AudioContext(); this.an = this.ac.createAnalyser(); this.an.fftSize = 512; this.buf = new Float32Array(512)
       this.ac.createMediaStreamSource(this.stream).connect(this.an)
@@ -417,11 +536,26 @@ const ears = {
     }
     try { this.track?.readyState === 'live' ? rec.start(this.track) : rec.start() } catch { this.rec = null; setTimeout(() => this.listen(), 400) }
   },
+  // How much of the time the mic hears something while we talk: near 1 on loud speakers, near 0 with headphones.
+  leak: 0,
+  learn(isLoud) { this.leak += ((isLoud ? 1 : 0) - this.leak) * .02 },
+  // Of the last two seconds we were talking, when the mic heard something. Scraps of our own voice are short; a person goes on longer.
+  loud: [], hasHeard: false,
+  get isBrief() { return !!this.an && this.hasHeard && this.loud.slice(-20).filter(Boolean).length < 7 },
+  get isLeaky() { return !!this.an && this.hasHeard && this.leak > .25 },
   carry: '', mixed: false, maybe: null, scrap: null, deaf: false, isLate: false, isAuto: false, isOpening: false,
   hear(text) {
     text = text.replace(/\s+/g, ' ').trim(); if (!text || !live) return
     const now = performance.now(), since = now - voice.until, isShort = Core.size(text) <= 5
     this.scrap = null
+    if (this.isLeaky && !this.text) {
+      // The mic is full of our own voice, so only a clear "stop" or "wait" gets through until it is quiet.
+      const call = voice.busy && Core.callIn(text, voice.now + ' ' + (voice.last || ''))
+      // Listening starts over, so what it heard of our own voice can't come along.
+      if (call) { voice.pause(); this.reset(); this.carry = call + ' '; this.take(call, now); return }
+      // Words that turn up just after we finish, with nobody heard since, are the end of our own.
+      if (voice.busy || (since < 2500 && this.heardAt < voice.until + 250)) { this.echo = true; return }
+    }
     // Our own voice can reach the mic while we talk and for a moment after.
     if (voice.busy || this.mixed || since < (this.echo ? 2500 : 1500)) {
       const own = Core.afterEcho(text, isShort ? voice.near() : voice.spoken)
@@ -437,9 +571,10 @@ const ears = {
       if (own && own !== text) { this.mixed = true; text = own }
       if (voice.busy) {
         if (Core.isBackchannel(text)) { this.echo = true; this.maybe = { text, at: now }; return }
+        if (this.isBrief && !Core.isSharp(text)) { this.echo = true; this.maybe = { text, at: now }; return }
         // Very short scraps are often our own voice misheard, so they have to last a moment.
         if (!Core.isSharp(text) && Core.size(text) < 3) { this.echo = true; this.scrap = this.maybe = { text, at: now }; return }
-        voice.pause()
+        voice.pause(); if (!this.isLeaky) { this.leak = 0; this.loud = [] } // that sound was a person
       }
     }
     this.take(text, now)
@@ -468,7 +603,12 @@ const ears = {
     const rms = Math.sqrt(sum / this.buf.length)
     this.floor += (rms - this.floor) * (rms < this.floor ? .2 : .004)
     this.level = Math.min(1, rms * 9)
-    if (rms > Math.max(.012, this.floor * 3) && !voice.busy) this.heardAt = performance.now()
+    const isLoud = rms > Math.max(.008, this.floor * 3)
+    if (isLoud) this.hasHeard = true
+    // Learned three seconds late, so someone who cuts in isn't taken for an echo.
+    if (voice.busy) { if (performance.now() - voice.beganAt > 300) this.loud.push(isLoud); if (this.loud.length > 30) this.learn(this.loud.shift()) }
+    else if (this.loud.length) { this.loud.forEach(x => this.learn(x)); this.loud = [] }
+    if (isLoud && !voice.busy) this.heardAt = performance.now()
   },
   /* Inside the Claude app there is no open mic, only Claude's own dictation, one press per turn. */
   async tapStart(quiet) {
@@ -592,7 +732,7 @@ function tick() {
   // Pressed, then said nothing: after a while, what Claude has to say comes first.
   if (ears.tap && ears.on && !ears.text && voice.queue.length && now - ears.wordsAt > 5000) ears.isAuto = true
   if (holding && voice.queue.length && !ears.text) hint('I have something for you. Say “go on” when you’re ready.')
-  voice.pump()
+  voice.pump(); neural.ahead()
   if (working && !spokeThisTurn && !holding && !offline && !voice.busy && !ears.text && now - askedAt > [12000, 90000][nudges]) { nudges++; voice.say(asking ? 'I’m still waiting for your okay in the chat.' : nudges > 1 ? 'This one is taking a while. I’m still on it.' : 'Still working on it.') }
   draw()
 }
@@ -615,6 +755,7 @@ async function localLink() {
   const code = location.hash.slice(1)
   if (code) { const r = await post('/join', { code }); if (r.ok) { key = (await r.json()).key; try { sessionStorage.setItem('talk.key', key) } catch {} } history.replaceState(null, '', '/') }
   if (!key) throw { why: 'This link has been used. Type /talk in your chat for a new one.' }
+  neural.load(key)
   let last = 0, tail = Promise.resolve(), es, outage
   return {
     open() {
@@ -666,6 +807,7 @@ function startTimer() {
 }
 $('join').onclick = async () => {
   const hadFocus = document.activeElement === $('join')
+  neural.open()
   $('join').disabled = true; shown = 'Calling'; $('status').textContent = shown; hint('')
   if ('speechSynthesis' in window && !voice.claude) speechSynthesis.speak(new SpeechSynthesisUtterance(''))
   // Dictation has to start inside this press, before anything is awaited.
@@ -707,13 +849,13 @@ $('mute').onclick = () => {
 $('typeform').onsubmit = e => { e.preventDefault(); const t = $('typed').value.trim(); if (!t) return; if (!live) return hint('Join the call first.'); $('typed').value = ''; if (ears.tap) ears.tapStop(); handle(t); $('captions').scrollTop = 1e9 }
 addEventListener('keydown', e => { if (!live || /INPUT|SELECT|BUTTON|SUMMARY/.test(e.target.tagName)) return; if (e.key === 'm') $('mute').click(); else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); commit() } else if (e.key === 'Escape' && voice.busy) { e.preventDefault(); cutIn() } })
 for (const id of ['rate', 'patience']) { $(id).value = keep.get(id, '1'); $(id).onchange = () => keep.set(id, $(id).value) }
-$('voice').onchange = () => { keep.set(voice.claude ? 'cvoice' : 'voice', $('voice').value); if (live && !voice.busy) voice.say('This is how I sound now.') }
+$('voice').onchange = () => { keep.set(voice.claude ? 'cvoice' : 'speaker', $('voice').value); neural.load(); if ((live || neural.state === 'ready') && !voice.busy) voice.say('This is how I sound now.') }
 document.addEventListener('visibilitychange', () => { if (live && !document.hidden) { wake(); ears.listen() } })
 const makeLink = local ? localLink : cloudLink
 async function boot() {
   if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { if (!voice.claude) fillVoices() }
   fillVoices()
-  $('privacy').textContent = SR ? 'Your browser turns your speech into text (Chrome uses Google’s service for this). Voices marked online are read out by the browser maker’s service. No audio is saved.' : 'No audio is saved.'
+  $('privacy').textContent = SR ? 'Your browser turns your speech into text (Chrome uses Google’s service for this). Claude’s own voices run on this computer. Voices marked online are read out by the browser maker’s service. No audio is saved.' : 'No audio is saved.'
   if (local) {
     // Use up the one-time code at once, so nobody else can.
     try { link = await localLink() } catch (e) { fail('Couldn’t connect', e?.why || 'Type /talk in your chat for a new link.') }
@@ -733,7 +875,7 @@ async function boot() {
   hint(ears.tap ? 'Press once each time you want to speak. Open in Chrome for hands-free.' : 'Say “bye” any time to hang up.'); $('join').disabled = false; draw()
 }
 boot()
-globalThis.__talk = { ears, voice, onEvent, state: () => ({ live, muted, working, turn, said, holding, asking, offline, isIn, closing: !!closing }) }
+globalThis.__talk = { ears, voice, neural, onEvent, state: () => ({ live, muted, working, turn, said, holding, asking, offline, isIn, closing: !!closing }) }
 }
 </script>
 </body>

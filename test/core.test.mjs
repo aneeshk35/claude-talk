@@ -97,3 +97,24 @@ test('an answer in our own words is not our echo', () => {
 test('long rambling input is judged quickly', () => {
   for (const u of ['thank you so much', 'thats all for now', 'okay', 'hold on', 'bye']) { const s = (u + ' ').repeat(120), t = performance.now(); for (const f of ['farewell', 'isParting', 'isHold', 'isStop', 'isResume', 'isBackchannel', 'waitMs']) Core[f](s); assert.ok(performance.now() - t < 100, u) }
 })
+test('written forms are said as a person would', () => {
+  const S = Core.speakable
+  assert.equal(S('The file is called register.tsx, and npm says v2.1.358.'), 'The file is called register dot T S X, and npm says version 2 point 1 point 358.')
+  assert.equal(S('Call getUserName() in user_name.py.'), 'Call get User Name in user name dot pie.')
+  assert.equal(S('It took 3.5 seconds. Then it stopped.'), 'It took 3.5 seconds. Then it stopped.')
+  assert.equal(S('I use an iPhone and a MacBook.'), 'I use an iPhone and a Mac Book.')
+  assert.equal(S('Done.js'), 'Done dot J S')
+  assert.equal(S('Hey, how are you?'), 'Hey, how are you?')
+})
+test('a long first sentence starts early, and nothing is lost', () => {
+  const long = 'I changed the redirect so it keeps the query string, and the tests for that all pass now.'
+  assert.deepEqual(Core.firstPart(long), ['I changed the redirect so it keeps the query string,', 'and the tests for that all pass now.'])
+  assert.deepEqual(Core.firstPart('Short one, really.'), ['Short one, really.'])
+  assert.equal(Core.firstPart('x'.repeat(50) + ' ' + 'y'.repeat(60) + '.').length, 1)
+})
+test('stop and wait are found behind our own voice', () => {
+  const said = 'There is one older test that was already failing before I started.'
+  for (const [t, want] of [['stop', 'stop'], ['there is one older test stop', 'stop'], ['one older test that was wait', 'wait'], ['there is one older hold on', 'hold on'], ['there is one older test', ''], ["older test don't stop", ''], ['', '']]) assert.equal(Core.callIn(t, said), want, t)
+  assert.equal(Core.callIn('you can tell it to stop', 'You can tell it to stop.'), '')
+  assert.equal(Core.callIn('the server will now stop', 'The server will now stop.'), '')
+})

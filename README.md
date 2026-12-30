@@ -34,13 +34,24 @@ Then start a new chat and type `/talk`.
 - On your own computer: Node, Bun or Python 3, to run a small local relay (127.0.0.1 only).
 - In a cloud chat: the Claude artifacts connection. The first call makes one private page in your account, "Talk to this chat", and later calls reuse it.
 
+## Claude's voice
+
+On your own computer, in English, Claude speaks with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open-source voice that runs inside the call window. Pick from four under "Voice and settings": Heart (the default), Nicole, Bella and Michael.
+
+- The first call downloads it once, 177 MB, from GitHub. It is kept in your cache folder, `~/Library/Caches/claude-talk` on a Mac or `~/.cache/claude-talk` on Linux. Delete that folder to get the space back.
+- It uses about 1 GB of memory while the call window is open, and none after.
+- Your computer's own voices are still in the list, marked "Computer". They need no download and little memory. Talk uses one by itself if the computer is too slow for Kokoro, or your browser is not in English.
+- Cloud chats use Claude's hosted voice where there is one.
+
+Without headphones, Kokoro is the better choice: the browser plays it, so the browser can take it back out of the microphone, and you can still cut in. A computer voice can't be removed that way in most browsers, so on loud speakers Talk listens only for a clear "stop" or "wait" until Claude has finished. You can also press Esc to cut Claude off.
+
 ## What it can and can't do in your chat
 
 Talk never approves anything for you, and it has no say in which tools Claude may use. Its hook on tools runs after Claude Code's own permission check, so it can see that work has started or finished. Like any plugin with code, it runs with your user account's access.
 
 ## What it stores
 
-No audio and no separate transcript. The call is ordinary messages in your chat. In a cloud chat the words pass through the private page's database and are deleted when the call ends. If the chat dies mid-call, the page deletes them within a few minutes, or the next `/talk` does.
+No audio and no separate transcript. The only file it keeps is the voice described above. The call is ordinary messages in your chat. In a cloud chat the words pass through the private page's database and are deleted when the call ends. If the chat dies mid-call, the page deletes them within a few minutes, or the next `/talk` does.
 
 Chrome sends microphone audio to Google to turn it into text. Voices marked "online" send Claude's spoken replies to the browser maker; the default is a voice on your own computer when there is one.
 
@@ -50,8 +61,8 @@ Tested with a simulated microphone and voice on Linux. It has not yet been tried
 
 ## Tests
 
-`node --test test/core.test.mjs test/relay.test.mjs`
+`node --test test/*.test.mjs`
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The voice files in `page/voice` have their own licenses, listed in [NOTICE.md](page/voice/NOTICE.md).
