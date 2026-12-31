@@ -3,6 +3,7 @@
 // tagger.js (part-of-speech tags) → g2p.js + lexicon.js (misaki lexicons and rules) → bart.js for
 // out-of-vocabulary words → Kokoro phonemes. Data files (data/) are loaded per accent: 'us' (American, Kokoro
 // voices a*) or 'gb' (British, voices b*).
+// Changed for Talk: reads the packed word lists in table.js instead of building JavaScript objects.
 import { createBart } from './bart.js';
 import { createG2P, Lexicon } from './g2p.js';
 import { normalize } from './normalize.js';
@@ -20,14 +21,14 @@ export function createEnglishG2P({ json, binary }) {
   let shared = null;
   const accents = new Map();
 
-  const loadShared = () => (shared ??= Promise.all([json('spacy-tokenizer.json'), json('tagger.json')])
-    .then(([rules, model]) => ({ tokenize: createTokenizer(rules), tag: createTagger(model) })));
+  const loadShared = () => (shared ??= Promise.all([json('spacy-tokenizer.json'), json('tagger.json'), binary('tagger.bin')])
+    .then(([rules, model, packed]) => ({ tokenize: createTokenizer(rules), tag: createTagger(model, packed) })));
 
   return function load(accent) {
     if (accent !== 'us' && accent !== 'gb') return Promise.reject(new Error(`misaki-js: unknown accent ${accent}`));
     if (!accents.has(accent)) {
       accents.set(accent, Promise.all([
-        loadShared(), json(`${accent}_gold.json`), json(`${accent}_silver.json`), json(`bart-${accent}.json`), binary(`bart-${accent}.bin`),
+        loadShared(), binary(`${accent}_gold.bin`), binary(`${accent}_silver.bin`), json(`bart-${accent}.json`), binary(`bart-${accent}.bin`),
       ]).then(([{ tokenize, tag }, gold, silver, manifest, weights]) => {
         const g2p = createG2P({
           lexicon: new Lexicon({ gold, silver, british: accent === 'gb' }),

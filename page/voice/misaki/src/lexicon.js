@@ -1,7 +1,9 @@
 // Dictionary G2P of misaki (hexgrad/misaki 0.9.4, misaki/en.py, class Lexicon; Apache-2.0, © hexgrad) ported to JS
 // with the same rules: gold/silver lexicons, parts of speech, -s/-ed/-ing endings, numbers and currencies, acronyms,
 // function words by context. misaki's [text](/phonemes/) markup is not supported.
+// Changed for Talk: reads the packed word lists in table.js instead of building JavaScript objects.
 import { cardinal, decimal, ordinal, year } from './num2words-en.js';
+import { Words } from './table.js';
 
 export const PRIMARY = 'ˈ';
 export const SECONDARY = 'ˌ';
@@ -51,21 +53,6 @@ export function applyStress(ps, stress) {
   return ps;
 }
 
-function growDictionary(obj) {
-  const d = new Map(Object.entries(obj));
-  const extra = new Map();
-  for (const [k, v] of d) {
-    if (k.length < 2) continue;
-    if (k === lower(k)) {
-      if (k !== capitalize(k)) extra.set(capitalize(k), v);
-    } else if (k === capitalize(lower(k))) {
-      extra.set(lower(k), v);
-    }
-  }
-  for (const [k, v] of d) extra.set(k, v);
-  return extra;
-}
-
 export function parentTag(tag) {
   if (tag == null) return tag;
   if (tag.startsWith('VB')) return 'VERB';
@@ -78,12 +65,12 @@ export function parentTag(tag) {
 const has = (o, k) => k != null && Object.hasOwn(o, k);
 
 export class Lexicon {
-  /** @param {{gold: object, silver: object, british: boolean}} data — misaki's us_/gb_gold.json and silver.json */
+  /** @param {{gold: ArrayBuffer, silver: ArrayBuffer, british: boolean}} data — misaki's us_/gb_gold.json and silver.json, packed */
   constructor({ gold, silver, british }) {
     this.british = british;
     this.capStresses = [0.5, 2];
-    this.golds = growDictionary(gold);
-    this.silvers = growDictionary(silver);
+    this.golds = new Words(gold);
+    this.silvers = new Words(silver);
   }
 
   getNNP(word) {

@@ -39,7 +39,7 @@ Then start a new chat and type `/talk`.
 On your own computer, in English, Claude speaks with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open-source voice that runs inside the call window. Pick from four under "Voice and settings": Heart (the default), Nicole, Bella and Michael.
 
 - The first call downloads it once, 177 MB, from GitHub. It is kept in your cache folder, `~/Library/Caches/claude-talk` on a Mac or `~/.cache/claude-talk` on Linux. Delete that folder to get the space back.
-- It uses about 1 GB of memory while the call window is open, and none after.
+- The call window uses about 650 MB of memory while Claude is talking. After a minute with nobody talking it lets the voice go and drops to about 200 MB, most of which is the browser itself. It picks the voice up again as soon as you or Claude say something, which takes a couple of seconds.
 - Your computer's own voices are still in the list, marked "Computer". They need no download and little memory. Talk uses one by itself if the computer is too slow for Kokoro, or your browser is not in English.
 - Cloud chats use Claude's hosted voice where there is one.
 

@@ -1,6 +1,9 @@
 // Part-of-speech tags (Penn Treebank, as spaCy en_core_web_sm) for misaki: an averaged perceptron (Honnibal 2013
 // scheme) trained to reproduce spaCy on Project Gutenberg texts (scripts/train-tagger.mjs).
 
+// Changed for Talk: reads the packed word lists in table.js instead of building JavaScript objects.
+import { Table } from './table.js';
+
 export const START = ['-START-', '-START2-'];
 export const END = ['-END-', '-END2-'];
 
@@ -45,24 +48,20 @@ export function features(words, i, p1, p2) {
   ];
 }
 
-/** @param {{tags: string[], tagdict: Record<string, string>, weights: Record<string, Record<string, number>>}} model */
-export function createTagger(model) {
+/** @param {{tags: string[], tagdict: Record<string, string>}} model  @param {ArrayBuffer} packed — feature → (tag, weight) pairs */
+export function createTagger(model, packed) {
   const tagdict = new Map(Object.entries(model.tagdict));
   const tags = [...model.tags].sort();
   const index = new Map(tags.map((t, i) => [t, i]));
-  // feature → (tag, weight) pairs in typed arrays
-  const weights = new Map();
-  for (const [f, ws] of Object.entries(model.weights)) {
-    const keys = Object.keys(ws);
-    weights.set(f, { idx: Uint8Array.from(keys, (t) => index.get(t)), w: Float32Array.from(keys, (t) => ws[t]) });
-  }
+  const weights = new Table(packed);
+  const view = new DataView(packed);
   const punct = new Set(['.', ',', ':', '``', "''", '-LRB-', '-RRB-', 'HYPH', 'NFP', '$', '#'].map((t) => index.get(t)));
 
   function predict(feats, alnum) {
     const scores = new Float64Array(tags.length);
     for (const f of feats) {
-      const ws = weights.get(f);
-      if (ws) for (let k = 0; k < ws.idx.length; k++) scores[ws.idx[k]] += ws.w[k];
+      const ws = weights.find(f);
+      if (ws) for (let k = 0; k < ws.length; k += 5) scores[ws[k]] += view.getFloat32(ws.byteOffset + k + 1, true);
     }
     let best = -1;
     for (let k = 0; k < tags.length; k++) {

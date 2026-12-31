@@ -332,6 +332,16 @@ const neural = {
   canRun: local && window.crossOriginIsolated && /^en/i.test(navigator.language || 'en'),
   get isChosen() { return this.canRun && !voice.claude && this.state !== 'failed' && $('voice').value.startsWith('kokoro:') },
   get speed() { return .95 * +$('rate').value },
+  // A long quiet stretch, such as a long job, is no time to hold hundreds of megabytes. It takes a few seconds to come back,
+  // so that starts with the first word heard or written.
+  usedAt: 0, isKnown: false, REST: 60000,
+  wake() { this.usedAt = performance.now(); if (this.state === 'resting' && !this.isOver) { this.state = 'off'; this.load() } },
+  // The call has ended: the link is closing, and the window is showing why.
+  get isOver() { return !live && $('before').hidden },
+  rest() {
+    if (this.state !== 'ready' || this.jobs.size || voice.busy || voice.queue.length || (this.isChosen && performance.now() - this.usedAt < this.REST)) return
+    this.state = 'resting'; this.worker.terminate(); this.worker = null; this.made.clear()
+  },
   load(key) {
     this.key ||= key
     if (this.state !== 'off' || !this.isChosen || !this.key) return
@@ -339,18 +349,18 @@ const neural = {
     this.worker = new Worker('/voice/speak.js', { type: 'module' })
     this.worker.onerror = () => this.fail()
     this.worker.onmessage = ({ data: m }) => {
-      if (m.type === 'progress') { this.state = 'fetching'; if (!live) hint(`Getting Claude’s voice, only this once: ${m.pc}% of ${m.mb} MB. You can join now and it will switch over.`) }
-      else if (m.type === 'loading') { this.state = 'loading'; if (!live) hint('Getting Claude’s voice ready…') }
-      else if (m.type === 'ready') { if (m.pace > this.limit) return this.fail(true); this.state = 'ready'; if (!live && !$('before').hidden) hint('Say “bye” any time to hang up.'); this.settle() }
+      if (m.type === 'progress') { this.state = 'fetching'; if (!live && !this.isOver) hint(`Getting Claude’s voice, only this once: ${m.pc}% of ${m.mb} MB. You can join now and it will switch over.`) }
+      else if (m.type === 'loading') { this.state = 'loading'; if (!live && !this.isOver) hint('Getting Claude’s voice ready…') }
+      else if (m.type === 'ready') { if (m.pace > this.limit) return this.fail(true); this.state = 'ready'; this.isKnown = true; this.usedAt = performance.now(); if (!live && !$('before').hidden) hint('Say “bye” any time to hang up.'); this.settle() }
       else if (m.type === 'failed') this.fail()
       else if (m.type === 'audio') { const j = this.jobs.get(m.id); this.jobs.delete(m.id); if (!j) return; if (m.audio) { this.rate(m); j.ok(m.audio) } else j.no(Error(m.why)) }
     }
-    this.worker.postMessage({ type: 'load', key: this.key, voice: $('voice').value.slice(7), threads: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) })
+    this.worker.postMessage({ type: 'load', key: this.key, voice: $('voice').value.slice(7), isKnown: this.isKnown, threads: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) })
   },
   settle() { this.waiting.splice(0).forEach(f => f()) },
   fail(isSlow) {
     this.state = 'failed'; this.worker?.terminate(); this.worker = null; for (const j of this.jobs.values()) j.no(Error('no voice')); this.jobs.clear(); this.made.clear(); this.settle()
-    hint(isSlow ? 'This computer is a little slow for Claude’s own voice, so it uses the built-in one.' : 'Claude’s own voice couldn’t load, so this call uses the built-in one.')
+    if (!this.isOver) hint(isSlow ? 'This computer is a little slow for Claude’s own voice, so it uses the built-in one.' : 'Claude’s own voice couldn’t load, so this call uses the built-in one.')
   },
   // A computer that can't keep up leaves holes in the talk, so it goes back to its own voice.
   rate(m) {
@@ -360,7 +370,8 @@ const neural = {
   },
   // Worth a short wait when it is nearly there, but not a whole download.
   async isReady() {
-    if (this.state === 'loading') await new Promise(ok => { this.waiting.push(ok); setTimeout(ok, 7000) })
+    this.wake()
+    if (this.state === 'loading') await new Promise(ok => { this.waiting.push(ok); setTimeout(ok, this.isKnown ? 12000 : 7000) })
     return this.state === 'ready'
   },
   make(text) {
@@ -584,6 +595,7 @@ const ears = {
     isFresh = false
     this.echo = false; this.maybe = null
     if (text !== this.text) { this.wordsAt = now; this.heardAt = now }
+    neural.wake()
     this.text = text
     if (closing) cancelBye()
     caption('You', text, true); draw()
@@ -639,6 +651,7 @@ async function commit() {
   if (!voice.busy && !voice.queue.length) ears.afterSpeech()
 }
 function handle(text) {
+  neural.wake()
   isFresh = false
   if (closing) cancelBye()
   caption('You', text); hint('')
@@ -661,7 +674,9 @@ function goodbye(hasWork) {
   voice.pause(); kept = voice.queue; voice.queue = []
   voice.say(hasWork ? 'On it. Bye.' : working ? 'Okay, I’ll keep working. Bye.' : 'Bye.')
   hint('Hanging up. Keep talking to stay on.')
-  closing = setTimeout(() => hangUp(), 2200)
+  // A voice that was put away may still be on its way back, so the goodbye gets time to be said.
+  const from = performance.now(), end = () => { if (voice.busy && performance.now() - from < 8000) closing = setTimeout(end, 200); else hangUp() }
+  closing = setTimeout(end, 2200)
 }
 // Carries on from where the goodbye came in.
 function cancelBye() {
@@ -692,7 +707,7 @@ function onEvent(e) {
   if (e.type === 'greet') { greet?.(e.text); greet = null; return }
   if (e.type !== 'ask' && e.type !== 'bye' && !(e.type === 'text' && !e.delta.trim())) asking = false
   if (e.type === 'turn') newTurn(e.turn)
-  else if (e.type === 'text') { if (e.turn !== turn) newTurn(e.turn); turnText += e.delta; speakNew(false) }
+  else if (e.type === 'text') { neural.wake(); if (e.turn !== turn) newTurn(e.turn); turnText += e.delta; speakNew(false) }
   else if (e.type === 'tool') { working = true; run = 0; if (!voice.busy && !ears.text) { hint(e.label); toolHint = e.label } }
   else if (e.type === 'ask') { asking = true; voice.say(e.text); hint(e.text) }
   else if (e.type === 'end') { if (e.turn !== turn) return; isDone = true; speakNew(true); if (isDue) return; working = false; if (e.reason === 'error') voice.say('Something went wrong there. The details are in the chat.'); if (!voice.busy) { hint(''); ears.afterSpeech() } }
@@ -719,6 +734,7 @@ function speakNew(done) {
   }
   if (done && skipped) { skipped = false; for (const x of list.slice(-2)) voice.say(x) }
 }
+setInterval(() => neural.rest(), 2000)
 function tick() {
   if (!live || !isIn) return
   ears.measure(); const now = performance.now(), s = Math.floor((now - startedAt) / 1000)
@@ -807,7 +823,7 @@ function startTimer() {
 }
 $('join').onclick = async () => {
   const hadFocus = document.activeElement === $('join')
-  neural.open()
+  neural.open(); neural.wake()
   $('join').disabled = true; shown = 'Calling'; $('status').textContent = shown; hint('')
   if ('speechSynthesis' in window && !voice.claude) speechSynthesis.speak(new SpeechSynthesisUtterance(''))
   // Dictation has to start inside this press, before anything is awaited.
@@ -849,7 +865,7 @@ $('mute').onclick = () => {
 $('typeform').onsubmit = e => { e.preventDefault(); const t = $('typed').value.trim(); if (!t) return; if (!live) return hint('Join the call first.'); $('typed').value = ''; if (ears.tap) ears.tapStop(); handle(t); $('captions').scrollTop = 1e9 }
 addEventListener('keydown', e => { if (!live || /INPUT|SELECT|BUTTON|SUMMARY/.test(e.target.tagName)) return; if (e.key === 'm') $('mute').click(); else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); commit() } else if (e.key === 'Escape' && voice.busy) { e.preventDefault(); cutIn() } })
 for (const id of ['rate', 'patience']) { $(id).value = keep.get(id, '1'); $(id).onchange = () => keep.set(id, $(id).value) }
-$('voice').onchange = () => { keep.set(voice.claude ? 'cvoice' : 'speaker', $('voice').value); neural.load(); if ((live || neural.state === 'ready') && !voice.busy) voice.say('This is how I sound now.') }
+$('voice').onchange = () => { keep.set(voice.claude ? 'cvoice' : 'speaker', $('voice').value); if (neural.isChosen) { neural.wake(); neural.load() } if ((live || (neural.isKnown && neural.state !== 'failed')) && !voice.busy) voice.say('This is how I sound now.') }
 document.addEventListener('visibilitychange', () => { if (live && !document.hidden) { wake(); ears.listen() } })
 const makeLink = local ? localLink : cloudLink
 async function boot() {
